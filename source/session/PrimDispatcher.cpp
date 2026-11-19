@@ -454,12 +454,12 @@ PrimDispatcher::CreatePrimStatus PrimDispatcher::Create(const pxr::UsdStageRefPt
                  parent_path);
         return CreatePrimStatus::InvalidParent;
     }
-
+    
     try
     {
         const pxr::SdfPath child = UniqueChildPath(stage, parent, base_name.GetString(), out.name);
         out.prim_path = child.GetString();
-
+        
         // No SdfChangeBlock around the define/arc authoring: defining a prim and
         // adding a composition arc are Usd-level operations USD advises against
         // performing inside a change block. The resync notices they fire are
@@ -509,12 +509,19 @@ PrimDispatcher::CreatePrimStatus PrimDispatcher::Create(const pxr::UsdStageRefPt
         }
 
         // Optional local transform: author it verbatim as the prim's local
-        // transform relative to its parent. Applies to every prim type.
+        // transform relative to its parent. Applies to every prim type that is
+        // xformable. out.has_transform records whether it was actually
+        // authored, so the caller only echoes/broadcasts a transform the
+        // server applied.
         pxr::GfMatrix4d local;
         if (LocalMatrixFromRequest(req, local))
         {
             const pxr::UsdPrim prim = stage->GetPrimAtPath(child);
-            if (!AuthorLocalTransform(prim, local))
+            if (AuthorLocalTransform(prim, local))
+            {
+                out.has_transform = true;
+            }
+            else
             {
                 IDTX_LOG(IDTX_WARN,
                          "CreatePrimRequest carried a transform but '{}' is not xformable; "
@@ -529,6 +536,12 @@ PrimDispatcher::CreatePrimStatus PrimDispatcher::Create(const pxr::UsdStageRefPt
     {
         IDTX_LOG(IDTX_ERROR, "Exception while creating prim under '{}': {}",
                  parent_path, e.what());
+        
+        // ensure that we do not leave any artifacts behind and remove the prim that was tried to be created
+        // and exists as stale artifact
+        if (!out.prim_path.empty()) // set once UniqueChildPath succeeded
+            stage->RemovePrim(pxr::SdfPath(out.prim_path));
+        
         return CreatePrimStatus::Failed;
     }
 }

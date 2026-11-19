@@ -56,6 +56,13 @@ struct CreatedPrim
     bool                  has_ref = false;
     idtxcore::PrimRefType ref_type = idtxcore::PRIM_REF_REFERENCE;
     std::string           reference_path;
+
+    // True only when the request carried a local transform AND it was
+    // successfully authored onto the prim. A transform that could not be
+    // authored (the prim is not xformable, e.g. a reference to a non-xformable
+    // target) leaves this false, so SessionManager neither echoes nor
+    // broadcasts a transform the server never applied.
+    bool has_transform = false;
 };
 
 class PrimDispatcher
@@ -91,8 +98,8 @@ public:
      *   - an optional local transform, authored verbatim as the prim's local
      *     transform relative to its parent.
      *
-     * Validation (all checked before anything is authored, so a failure leaves
-     * the stage untouched):
+     * Validation (all checked before anything is authored, if additional failures
+     * occur during authoring, any stale artifacts will be undone.):
      *   - @c parent_path is a valid, existing, active prim path ("/" accepted);
      *   - for a gprim, neither the parent nor any ancestor is a gprim;
      *   - for a reference prim, @c reference_path resolves to an existing USD
