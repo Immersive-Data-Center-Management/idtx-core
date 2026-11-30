@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -672,6 +673,78 @@ TEST_CASE("queue: after a commit the server's root layer already holds the commi
     const pxr::VtValue value = attr->GetDefaultValue();
     REQUIRE(value.IsHolding<pxr::GfVec3d>());
     CHECK(value.UncheckedGet<pxr::GfVec3d>() == pxr::GfVec3d(4.0, 5.0, 6.0));
+}
+
+TEST_CASE("queue: session commits refresh the upload thumbnail")
+{
+    bool auto_commit = false;
+    bool enabled = true;
+    bool blocked_directory = false;
+    bool existing = false;
+    SUBCASE("explicit commit creates a missing thumbnail") {}
+    SUBCASE("explicit commit replaces an upload thumbnail") { existing = true; }
+    SUBCASE("auto-commit replaces an upload thumbnail") { existing = true; auto_commit = true; }
+    SUBCASE("disabled thumbnails do not prevent committing") { enabled = false; }
+    SUBCASE("thumbnail directory failure does not fail the commit") { blocked_directory = true; }
+
+    TestServer server{enabled ? TestServer::WithThumbnails() : TestServer::WithoutThumbnails()};
+    server.WaitReady();
+    const std::string file = "scenes/preview stage.usda";
+    const auto thumbnail = server.uploads_root() / "scenes/thumbs/preview stage.png";
+    const std::string thumbnail_url = server.base_http_url() + "/api/v1/thumbnail/scenes/preview%20stage.usda";
+    HttpTestClient http;
+    const auto wait_for_png = [&] {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+        do
+        {
+            const auto response = http.Get(thumbnail_url);
+            if (response.status == 200 && response.text.starts_with("\x89PNG\r\n\x1a\n") &&
+                response.text.ends_with("IEND\xae\x42\x60\x82")) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+        } while (std::chrono::steady_clock::now() < deadline);
+        return false;
+    };
+
+    if (existing)
+    {
+        const auto upload = http.UploadMultipart(server.base_http_url() + "/api/v1/upload",
+                                                 idtx::tests::BuildCubeUsdaBytes(0, 0, 0),
+                                                 "preview stage.usda", "scenes", false);
+        REQUIRE(upload.status == 201);
+        CHECK(json::parse(upload.text)["thumbnail"]["path"] == "scenes/thumbs/preview stage.png");
+        REQUIRE(wait_for_png());
+        // Mark the old image so regeneration is observable with either the
+        // metadata-only generator or the imaging renderer.
+        std::ofstream(thumbnail, std::ios::binary | std::ios::trunc) << "old thumbnail";
+    }
+    else
+    {
+        std::filesystem::create_directories((server.uploads_root() / file).parent_path());
+        idtx::tests::WriteCubeUsda(server.uploads_root() / file);
+    }
+    if (blocked_directory) std::ofstream(thumbnail.parent_path()) << "not a directory";
+
+    const json request = {{"usd_file", file}, {"mode", "collaborative_edit"}, {"auto_commit", auto_commit}};
+    const auto created = http.PostJson(server.base_http_url() + "/api/v1/sessions", request.dump());
+    REQUIRE(created.status == 201);
+    const std::string sid = json::parse(created.text).at("session_id");
+    WsTestClient ws;
+    Join(ws, server, sid);
+    ws.SendBinary(idtx::tests::BuildTransformUpdate(sid, file, kPrim, 4.0, 5.0, 6.0, 1));
+    const auto acks = Collect(ws, 1, std::chrono::seconds{5}, IsAck);
+    REQUIRE(acks.size() == 1);
+    REQUIRE(acks.front().ack().ok());
+
+    const std::string url = server.base_http_url() + "/api/v1/sessions/" + sid;
+    if (auto_commit)
+        REQUIRE(http.Delete(url).status == 204);
+    else
+        REQUIRE(http.PostJson(url + "/commit", "{}").status == 200);
+
+    if (enabled && !blocked_directory)
+        CHECK(wait_for_png());
+    else
+        CHECK(http.Head(thumbnail_url).status == 404);
 }
 
 TEST_CASE("queue: deleting a session with queued updates drains them cleanly")

@@ -66,6 +66,10 @@ namespace idtx::concurrency
 {
 class WorkerExecutor;
 }
+namespace idtx::thumbnails
+{
+class ThumbnailWorker;
+}
 
 namespace idtx
 {
@@ -97,9 +101,12 @@ class SessionManager
      *        explicit Destroy() or manager shutdown.
      * @param worker_count  Number of worker threads shared by all sessions to
      *        process their commands. Values below 1 are raised to 1.
+     * @param thumbnails  Optional upload thumbnail worker, also used to refresh
+     *        the stage preview after a successful commit and layer reload.
      */
     explicit SessionManager(idtx::utils::UsdFileLocator file_locator,
-                            std::chrono::seconds idle_timeout = std::chrono::seconds{0}, std::size_t worker_count = 1);
+                            std::chrono::seconds idle_timeout = std::chrono::seconds{0}, std::size_t worker_count = 1,
+                            std::shared_ptr<idtx::thumbnails::ThumbnailWorker> thumbnails = {});
     ~SessionManager();
 
     SessionManager(const SessionManager&) = delete;
@@ -373,7 +380,7 @@ class SessionManager
      * @brief Merge the session's sidecar overrides back into the original USD
      *        file (preserving composition arcs via UsdUtilsFlattenLayerStack),
      *        then reload the file's layer, which every stage using it sees.
-     *        Does not destroy the session.
+     *        Queues a thumbnail refresh when enabled. Does not destroy the session.
      *
      * The commit is queued behind every command the session has already
      * accepted, so it contains all previously acknowledged updates. The
@@ -542,6 +549,7 @@ class SessionManager
     std::binary_semaphore m_commit_slot_{1};
 
     idtx::utils::UsdFileLocator m_locator_;
+    std::shared_ptr<idtx::thumbnails::ThumbnailWorker> m_thumbnails_;
     std::filesystem::path m_sessions_dir_;
     mutable std::shared_mutex m_mutex_;
     std::unordered_map<std::string, std::shared_ptr<Session>> m_sessions_;

@@ -185,7 +185,8 @@ struct ApplicationContext
         const auto session_workers =
             std::max<std::uint64_t>(EnvironmentUtils::get_env_u64("IDTX_SESSION_WORKERS", default_workers), 1);
         ctx.sessionManager = std::make_shared<idtx::session::SessionManager>(
-            *ctx.usdFileLocator, std::chrono::seconds{idle_secs}, static_cast<std::size_t>(session_workers));
+            *ctx.usdFileLocator, std::chrono::seconds{idle_secs}, static_cast<std::size_t>(session_workers),
+            ctx.thumbnailWorker);
 
         // Background worker that persists dirty session layers to their
         // sidecar files on a fixed interval (default 2 s). Configurable via

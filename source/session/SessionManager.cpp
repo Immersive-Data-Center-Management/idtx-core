@@ -45,6 +45,7 @@
 #include "SessionPersistence.h"
 #include "StageNoticeListener.h"
 #include "TransformDispatcher.h"
+#include "thumbnails/ThumbnailWorker.h"
 #include "utils/Uuid.h"
 namespace idtx
 {
@@ -483,9 +484,10 @@ std::size_t DropSpecsOfRemovedPrims(Session& session)
 } // namespace
 
 SessionManager::SessionManager(idtx::utils::UsdFileLocator file_locator, std::chrono::seconds idle_timeout,
-                               std::size_t worker_count)
+                               std::size_t worker_count, std::shared_ptr<idtx::thumbnails::ThumbnailWorker> thumbnails)
     : m_executor_(std::make_shared<idtx::concurrency::WorkerExecutor>(std::max<std::size_t>(worker_count, 1))),
       m_locator_(std::move(file_locator)),
+      m_thumbnails_(std::move(thumbnails)),
       m_sessions_dir_(std::filesystem::path(m_locator_.GetSessionRoot())),
       m_idle_timeout_(idle_timeout)
 {
@@ -688,6 +690,7 @@ void SessionManager::TeardownSession(const std::shared_ptr<Session>& session)
     {
         PostLayerJob([this, committed_root, label = session->usd_file, commit_slot] {
             ReloadLayerPausingUsers(committed_root, label);
+            if (m_thumbnails_) m_thumbnails_->SubmitForStage(m_locator_, label);
         });
     }
     commit_slot.reset();
@@ -2234,6 +2237,9 @@ void SessionManager::HandleCommand(Session& session, CommitCommand& command)
 
     const bool posted = PostLayerJob([this, root_layer, label = session.usd_file, pending, reported] {
         ReloadLayerPausingUsers(root_layer, label);
+        // Generators use the shared USD layer registry. Queue only after the
+        // reload so the preview cannot render the pre-commit root layer.
+        if (m_thumbnails_) m_thumbnails_->SubmitForStage(m_locator_, label);
         pending->result.set_value(std::move(*reported));
     });
     if (!posted)

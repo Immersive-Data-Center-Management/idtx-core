@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "concurrency/SharedLayerLock.h"
+#include "utils/UsdFileLocator.h"
 
 namespace idtx
 {
@@ -34,6 +35,41 @@ void ThumbnailWorker::Submit(std::filesystem::path usd_file, std::filesystem::pa
         m_queue_.push_back(Job{std::move(usd_file), std::move(out_path)});
     }
     m_cv_.notify_one();
+}
+
+idtx::dto::ThumbnailInfo ThumbnailWorker::SubmitForStage(const idtx::utils::UsdFileLocator& locator,
+                                                       const std::filesystem::path& relative_path)
+{
+    namespace fs = std::filesystem;
+    idtx::dto::ThumbnailInfo info;
+    info.status = idtx::dto::ThumbnailStatus::Failed;
+    try
+    {
+        const fs::path full_path = fs::path(locator.GetRoot()) / relative_path;
+        const fs::path thumbs_dir = full_path.parent_path() / "thumbs";
+        const fs::path thumb_relative = relative_path.parent_path() / "thumbs" /
+                                       (relative_path.stem().string() + Extension());
+        std::error_code ec;
+        const auto status = locator.EnsureDirectoryInsideRoot(thumbs_dir, ec);
+        if (status != idtx::utils::UsdFileLocator::Status::Ok)
+        {
+            IDTX_LOG(IDTX_ERROR, "Cannot create thumbs directory '{}': {}", thumbs_dir.string(),
+                     idtx::utils::UsdFileLocator::StatusToString(status));
+            info.error = "Failed to prepare thumbs directory.";
+            return info;
+        }
+
+        Submit(full_path, fs::path(locator.GetRoot()) / thumb_relative);
+        info.status = idtx::dto::ThumbnailStatus::Queued;
+        info.path = thumb_relative.generic_string();
+    }
+    catch (const std::exception& e)
+    {
+        IDTX_LOG(IDTX_ERROR, "Cannot queue thumbnail for '{}': {}", relative_path.string(), e.what());
+        info.status = idtx::dto::ThumbnailStatus::Failed;
+        info.error = "Failed to queue thumbnail generation.";
+    }
+    return info;
 }
 
 std::size_t ThumbnailWorker::PendingCount() const

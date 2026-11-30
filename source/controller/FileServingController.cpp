@@ -411,29 +411,7 @@ crow::response FileServingController::UploadFile(const crow::request& req, const
         idtx::dto::ThumbnailInfo thumb_info;
         if (m_thumbnails_)
         {
-            const std::string ext = m_thumbnails_->Extension();
-            const fs::path thumbs_dir = parent_dir / "thumbs";
-            const fs::path thumb_full = thumbs_dir / (relative_path.stem().string() + ext);
-            const fs::path thumb_rel = (relative_path.parent_path() / "thumbs" / (relative_path.stem().string() + ext));
-
-            auto thumbs_status = Locator().EnsureDirectoryInsideRoot(thumbs_dir, ec);
-            if (thumbs_status != idtx::utils::UsdFileLocator::Status::Ok)
-            {
-                IDTX_LOG(IDTX_ERROR, "Cannot create thumbs directory '{}': {}", thumbs_dir.string(),
-                         idtx::utils::UsdFileLocator::StatusToString(thumbs_status));
-                thumb_info.status = idtx::dto::ThumbnailStatus::Failed;
-                thumb_info.error = "Failed to prepare thumbs directory.";
-            }
-            else
-            {
-                m_thumbnails_->Submit(full_path, thumb_full);
-                thumb_info.status = idtx::dto::ThumbnailStatus::Queued;
-                thumb_info.path = thumb_rel.generic_string();
-            }
-        }
-        else
-        {
-            thumb_info.status = idtx::dto::ThumbnailStatus::Skipped;
+            thumb_info = m_thumbnails_->SubmitForStage(Locator(), relative_path);
         }
 
         idtx::dto::UploadResponse resp;

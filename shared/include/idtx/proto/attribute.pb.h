@@ -105,6 +105,8 @@ enum AttributeFailureReason : int {
   ATTRIBUTE_FAILURE_SESSION_CLOSING = 11,
   ATTRIBUTE_FAILURE_PROPERTY_KIND_MISMATCH = 12,
   ATTRIBUTE_FAILURE_REQUEST_TOO_LARGE = 13,
+  ATTRIBUTE_FAILURE_PERMISSION_DENIED = 14,
+  ATTRIBUTE_FAILURE_CONTENT_POLICY = 15,
   AttributeFailureReason_INT_MIN_SENTINEL_DO_NOT_USE_ =
       ::std::numeric_limits<::int32_t>::min(),
   AttributeFailureReason_INT_MAX_SENTINEL_DO_NOT_USE_ =
@@ -115,11 +117,11 @@ extern const uint32_t AttributeFailureReason_internal_data_[];
 inline constexpr AttributeFailureReason AttributeFailureReason_MIN =
     static_cast<AttributeFailureReason>(0);
 inline constexpr AttributeFailureReason AttributeFailureReason_MAX =
-    static_cast<AttributeFailureReason>(13);
+    static_cast<AttributeFailureReason>(15);
 inline bool AttributeFailureReason_IsValid(int value) {
-  return 0 <= value && value <= 13;
+  return 0 <= value && value <= 15;
 }
-inline constexpr int AttributeFailureReason_ARRAYSIZE = 13 + 1;
+inline constexpr int AttributeFailureReason_ARRAYSIZE = 15 + 1;
 const ::google::protobuf::EnumDescriptor* PROTOBUF_NONNULL AttributeFailureReason_descriptor();
 template <typename T>
 const ::std::string& AttributeFailureReason_Name(T value) {
@@ -130,7 +132,7 @@ const ::std::string& AttributeFailureReason_Name(T value) {
 }
 template <>
 inline const ::std::string& AttributeFailureReason_Name(AttributeFailureReason value) {
-  return ::google::protobuf::internal::NameOfDenseEnum<AttributeFailureReason_descriptor, 0, 13>(
+  return ::google::protobuf::internal::NameOfDenseEnum<AttributeFailureReason_descriptor, 0, 15>(
       static_cast<int>(value));
 }
 inline bool AttributeFailureReason_Parse(

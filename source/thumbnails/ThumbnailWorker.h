@@ -29,7 +29,13 @@
 
 #include <idtx/utils/Logger.h>
 
+#include "dto/UploadDto.h"
 #include "thumbnails/ThumbnailGenerator.h"
+
+namespace idtx::utils
+{
+class UsdFileLocator;
+}
 
 namespace idtx
 {
@@ -68,6 +74,17 @@ class ThumbnailWorker
      * confirmation because the HTTP response has already been sent.
      */
     void Submit(std::filesystem::path usd_file, std::filesystem::path out_path);
+
+    /**
+     * @brief Prepare the thumbs directory and queue a preview of a saved stage,
+     *        replacing any existing image at the usual upload thumbnail path.
+     *
+     * @param relative_path Validated, decoded USD path under the uploads root.
+     * Preparation/queueing failures are logged and returned as Failed; they
+     * must not fail the upload or commit that already saved the stage.
+     */
+    idtx::dto::ThumbnailInfo SubmitForStage(const idtx::utils::UsdFileLocator& locator,
+                                           const std::filesystem::path& relative_path);
 
     /**
      * @brief Approximate number of currently-queued jobs (excluding the one

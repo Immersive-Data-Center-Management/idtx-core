@@ -70,6 +70,10 @@ class LayerReloaded;
 struct LayerReloadedDefaultTypeInternal;
 extern LayerReloadedDefaultTypeInternal _LayerReloaded_default_instance_;
 extern const ::google::protobuf::internal::ClassDataFull LayerReloaded_class_data_;
+class MutationReceipt;
+struct MutationReceiptDefaultTypeInternal;
+extern MutationReceiptDefaultTypeInternal _MutationReceipt_default_instance_;
+extern const ::google::protobuf::internal::ClassDataFull MutationReceipt_class_data_;
 class SnapshotComplete;
 struct SnapshotCompleteDefaultTypeInternal;
 extern SnapshotCompleteDefaultTypeInternal _SnapshotComplete_default_instance_;
@@ -225,10 +229,11 @@ class SnapshotRequest final : public ::google::protobuf::internal::ZeroFieldsBas
 extern const ::google::protobuf::internal::ClassDataFull SnapshotRequest_class_data_;
 // -------------------------------------------------------------------
 
-class SnapshotComplete final : public ::google::protobuf::internal::ZeroFieldsBase
+class SnapshotComplete final : public ::google::protobuf::Message
 /* @@protoc_insertion_point(class_definition:idtxcore.SnapshotComplete) */ {
  public:
   inline SnapshotComplete() : SnapshotComplete(nullptr) {}
+  ~SnapshotComplete() PROTOBUF_FINAL;
 
 #if defined(PROTOBUF_CUSTOM_VTABLE)
   void operator delete(SnapshotComplete* PROTOBUF_NONNULL msg, ::std::destroying_delete_t) {
@@ -298,21 +303,48 @@ class SnapshotComplete final : public ::google::protobuf::internal::ZeroFieldsBa
   // implements Message ----------------------------------------------
 
   SnapshotComplete* PROTOBUF_NONNULL New(::google::protobuf::Arena* PROTOBUF_NULLABLE arena = nullptr) const {
-    return ::google::protobuf::internal::ZeroFieldsBase::DefaultConstruct<SnapshotComplete>(arena);
+    return ::google::protobuf::Message::DefaultConstruct<SnapshotComplete>(arena);
   }
-  using ::google::protobuf::internal::ZeroFieldsBase::CopyFrom;
-  inline void CopyFrom(const SnapshotComplete& from) {
-    ::google::protobuf::internal::ZeroFieldsBase::CopyImpl(*this, from);
-  }
-  using ::google::protobuf::internal::ZeroFieldsBase::MergeFrom;
-  void MergeFrom(const SnapshotComplete& from) {
-    ::google::protobuf::internal::ZeroFieldsBase::MergeImpl(*this, from);
-  }
+  using ::google::protobuf::Message::CopyFrom;
+  void CopyFrom(const SnapshotComplete& from);
+  using ::google::protobuf::Message::MergeFrom;
+  void MergeFrom(const SnapshotComplete& from) { SnapshotComplete::MergeImpl(*this, from); }
+
+  private:
+  static void MergeImpl(::google::protobuf::MessageLite& to_msg,
+                        const ::google::protobuf::MessageLite& from_msg);
 
   public:
   bool IsInitialized() const {
     return true;
   }
+  ABSL_ATTRIBUTE_REINITIALIZES void Clear() PROTOBUF_FINAL;
+  #if defined(PROTOBUF_CUSTOM_VTABLE)
+  private:
+  static ::size_t ByteSizeLong(const ::google::protobuf::MessageLite& msg);
+  static ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      const ::google::protobuf::MessageLite& msg, ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream);
+
+  public:
+  ::size_t ByteSizeLong() const { return ByteSizeLong(*this); }
+  ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const {
+    return _InternalSerialize(*this, target, stream);
+  }
+  #else   // PROTOBUF_CUSTOM_VTABLE
+  ::size_t ByteSizeLong() const final;
+  ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const final;
+  #endif  // PROTOBUF_CUSTOM_VTABLE
+  int GetCachedSize() const { return _impl_._cached_size_.Get(); }
+
+  private:
+  void SharedCtor(::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static void SharedDtor(MessageLite& self);
+  void InternalSwap(SnapshotComplete* PROTOBUF_NONNULL other);
  private:
   template <typename T>
   friend ::absl::string_view(::google::protobuf::internal::GetAnyMessageName)();
@@ -338,12 +370,57 @@ class SnapshotComplete final : public ::google::protobuf::internal::ZeroFieldsBa
   // nested types ----------------------------------------------------
 
   // accessors -------------------------------------------------------
+  enum : int {
+    kEpochFieldNumber = 1,
+    kBaseRevisionFieldNumber = 2,
+    kDurableSeqFieldNumber = 3,
+  };
+  // string epoch = 1;
+  void clear_epoch() ;
+  const ::std::string& epoch() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_epoch(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_epoch();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_epoch();
+  void set_allocated_epoch(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_epoch() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_epoch(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_epoch();
+
+  public:
+  // string base_revision = 2;
+  void clear_base_revision() ;
+  const ::std::string& base_revision() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_base_revision(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_base_revision();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_base_revision();
+  void set_allocated_base_revision(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_base_revision() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_base_revision(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_base_revision();
+
+  public:
+  // uint64 durable_seq = 3;
+  void clear_durable_seq() ;
+  ::uint64_t durable_seq() const;
+  void set_durable_seq(::uint64_t value);
+
+  private:
+  ::uint64_t _internal_durable_seq() const;
+  void _internal_set_durable_seq(::uint64_t value);
+
+  public:
   // @@protoc_insertion_point(class_scope:idtxcore.SnapshotComplete)
  private:
   class _Internal;
   friend class ::google::protobuf::internal::TcParser;
-  static const ::google::protobuf::internal::TcParseTable<0, 0,
-                                   0, 0,
+  static const ::google::protobuf::internal::TcParseTable<2, 3,
+                                   0, 52,
                                    2>
       _table_;
 
@@ -353,10 +430,246 @@ class SnapshotComplete final : public ::google::protobuf::internal::ZeroFieldsBa
   friend class ::google::protobuf::Arena::InternalHelper;
   using InternalArenaConstructable_ = void;
   using DestructorSkippable_ = void;
+  struct Impl_ {
+    inline explicit constexpr Impl_(::google::protobuf::internal::ConstantInitialized) noexcept;
+    inline explicit Impl_(
+        ::google::protobuf::internal::InternalVisibility visibility,
+        ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+    inline explicit Impl_(
+        ::google::protobuf::internal::InternalVisibility visibility,
+        ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const Impl_& from,
+        const SnapshotComplete& from_msg);
+    ::google::protobuf::internal::HasBits<1> _has_bits_;
+    ::google::protobuf::internal::CachedSize _cached_size_;
+    ::google::protobuf::internal::ArenaStringPtr epoch_;
+    ::google::protobuf::internal::ArenaStringPtr base_revision_;
+    ::uint64_t durable_seq_;
+    PROTOBUF_TSAN_DECLARE_MEMBER
+  };
+  union { Impl_ _impl_; };
   friend struct ::TableStruct_base_2eproto;
 };
 
 extern const ::google::protobuf::internal::ClassDataFull SnapshotComplete_class_data_;
+// -------------------------------------------------------------------
+
+class MutationReceipt final : public ::google::protobuf::Message
+/* @@protoc_insertion_point(class_definition:idtxcore.MutationReceipt) */ {
+ public:
+  inline MutationReceipt() : MutationReceipt(nullptr) {}
+  ~MutationReceipt() PROTOBUF_FINAL;
+
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+  void operator delete(MutationReceipt* PROTOBUF_NONNULL msg, ::std::destroying_delete_t) {
+    SharedDtor(*msg);
+    ::google::protobuf::internal::SizedDelete(msg, sizeof(MutationReceipt));
+  }
+#endif
+
+  template <typename = void>
+  explicit PROTOBUF_CONSTEXPR MutationReceipt(::google::protobuf::internal::ConstantInitialized);
+
+  inline MutationReceipt(const MutationReceipt& from) : MutationReceipt(nullptr, from) {}
+  inline MutationReceipt(MutationReceipt&& from) noexcept
+      : MutationReceipt(nullptr, ::std::move(from)) {}
+  inline MutationReceipt& operator=(const MutationReceipt& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline MutationReceipt& operator=(MutationReceipt&& from) noexcept {
+    if (this == &from) return *this;
+    if (::google::protobuf::internal::CanMoveWithInternalSwap(GetArena(), from.GetArena())) {
+      InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const ::google::protobuf::UnknownFieldSet& unknown_fields() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.unknown_fields<::google::protobuf::UnknownFieldSet>(::google::protobuf::UnknownFieldSet::default_instance);
+  }
+  inline ::google::protobuf::UnknownFieldSet* PROTOBUF_NONNULL mutable_unknown_fields()
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.mutable_unknown_fields<::google::protobuf::UnknownFieldSet>();
+  }
+
+  static const ::google::protobuf::Descriptor* PROTOBUF_NONNULL descriptor() {
+    return GetDescriptor();
+  }
+  static const ::google::protobuf::Descriptor* PROTOBUF_NONNULL GetDescriptor() {
+    return default_instance().GetMetadata().descriptor;
+  }
+  static const ::google::protobuf::Reflection* PROTOBUF_NONNULL GetReflection() {
+    return default_instance().GetMetadata().reflection;
+  }
+  static const MutationReceipt& default_instance() {
+    return *reinterpret_cast<const MutationReceipt*>(
+        &_MutationReceipt_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages = 3;
+  friend void swap(MutationReceipt& a, MutationReceipt& b) { a.Swap(&b); }
+  inline void Swap(MutationReceipt* PROTOBUF_NONNULL other) {
+    if (other == this) return;
+    if (::google::protobuf::internal::CanUseInternalSwap(GetArena(), other->GetArena())) {
+      InternalSwap(other);
+    } else {
+      ::google::protobuf::internal::GenericSwap(this, other);
+    }
+  }
+  void UnsafeArenaSwap(MutationReceipt* PROTOBUF_NONNULL other) {
+    if (other == this) return;
+    ABSL_DCHECK(GetArena() == other->GetArena());
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  MutationReceipt* PROTOBUF_NONNULL New(::google::protobuf::Arena* PROTOBUF_NULLABLE arena = nullptr) const {
+    return ::google::protobuf::Message::DefaultConstruct<MutationReceipt>(arena);
+  }
+  using ::google::protobuf::Message::CopyFrom;
+  void CopyFrom(const MutationReceipt& from);
+  using ::google::protobuf::Message::MergeFrom;
+  void MergeFrom(const MutationReceipt& from) { MutationReceipt::MergeImpl(*this, from); }
+
+  private:
+  static void MergeImpl(::google::protobuf::MessageLite& to_msg,
+                        const ::google::protobuf::MessageLite& from_msg);
+
+  public:
+  bool IsInitialized() const {
+    return true;
+  }
+  ABSL_ATTRIBUTE_REINITIALIZES void Clear() PROTOBUF_FINAL;
+  #if defined(PROTOBUF_CUSTOM_VTABLE)
+  private:
+  static ::size_t ByteSizeLong(const ::google::protobuf::MessageLite& msg);
+  static ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      const ::google::protobuf::MessageLite& msg, ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream);
+
+  public:
+  ::size_t ByteSizeLong() const { return ByteSizeLong(*this); }
+  ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const {
+    return _InternalSerialize(*this, target, stream);
+  }
+  #else   // PROTOBUF_CUSTOM_VTABLE
+  ::size_t ByteSizeLong() const final;
+  ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const final;
+  #endif  // PROTOBUF_CUSTOM_VTABLE
+  int GetCachedSize() const { return _impl_._cached_size_.Get(); }
+
+  private:
+  void SharedCtor(::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static void SharedDtor(MessageLite& self);
+  void InternalSwap(MutationReceipt* PROTOBUF_NONNULL other);
+ private:
+  template <typename T>
+  friend ::absl::string_view(::google::protobuf::internal::GetAnyMessageName)();
+  static ::absl::string_view FullMessageName() { return "idtxcore.MutationReceipt"; }
+
+  explicit MutationReceipt(::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  MutationReceipt(::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const MutationReceipt& from);
+  MutationReceipt(
+      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, MutationReceipt&& from) noexcept
+      : MutationReceipt(arena) {
+    *this = ::std::move(from);
+  }
+  const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL GetClassData() const PROTOBUF_FINAL;
+  static void* PROTOBUF_NONNULL PlacementNew_(
+      const void* PROTOBUF_NONNULL, void* PROTOBUF_NONNULL mem,
+      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static constexpr auto InternalNewImpl_();
+
+ public:
+  static constexpr auto InternalGenerateClassData_();
+
+  ::google::protobuf::Metadata GetMetadata() const;
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+  enum : int {
+    kCanonicalFramesFieldNumber = 1,
+    kStatusFieldNumber = 2,
+  };
+  // repeated bytes canonical_frames = 1;
+  int canonical_frames_size() const;
+  private:
+  int _internal_canonical_frames_size() const;
+
+  public:
+  void clear_canonical_frames() ;
+  const ::std::string& canonical_frames(int index) const;
+  ::std::string* PROTOBUF_NONNULL mutable_canonical_frames(int index);
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_canonical_frames(int index, Arg_&& value, Args_... args);
+  ::std::string* PROTOBUF_NONNULL add_canonical_frames();
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void add_canonical_frames(Arg_&& value, Args_... args);
+  const ::google::protobuf::RepeatedPtrField<::std::string>& canonical_frames() const;
+  ::google::protobuf::RepeatedPtrField<::std::string>* PROTOBUF_NONNULL mutable_canonical_frames();
+
+  private:
+  const ::google::protobuf::RepeatedPtrField<::std::string>& _internal_canonical_frames() const;
+  ::google::protobuf::RepeatedPtrField<::std::string>* PROTOBUF_NONNULL _internal_mutable_canonical_frames();
+
+  public:
+  // string status = 2;
+  void clear_status() ;
+  const ::std::string& status() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_status(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_status();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_status();
+  void set_allocated_status(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_status() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_status(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_status();
+
+  public:
+  // @@protoc_insertion_point(class_scope:idtxcore.MutationReceipt)
+ private:
+  class _Internal;
+  friend class ::google::protobuf::internal::TcParser;
+  static const ::google::protobuf::internal::TcParseTable<1, 2,
+                                   0, 39,
+                                   2>
+      _table_;
+
+  friend class ::google::protobuf::MessageLite;
+  friend class ::google::protobuf::Arena;
+  template <typename T>
+  friend class ::google::protobuf::Arena::InternalHelper;
+  using InternalArenaConstructable_ = void;
+  using DestructorSkippable_ = void;
+  struct Impl_ {
+    inline explicit constexpr Impl_(::google::protobuf::internal::ConstantInitialized) noexcept;
+    inline explicit Impl_(
+        ::google::protobuf::internal::InternalVisibility visibility,
+        ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+    inline explicit Impl_(
+        ::google::protobuf::internal::InternalVisibility visibility,
+        ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const Impl_& from,
+        const MutationReceipt& from_msg);
+    ::google::protobuf::internal::HasBits<1> _has_bits_;
+    ::google::protobuf::internal::CachedSize _cached_size_;
+    ::google::protobuf::RepeatedPtrField<::std::string> canonical_frames_;
+    ::google::protobuf::internal::ArenaStringPtr status_;
+    PROTOBUF_TSAN_DECLARE_MEMBER
+  };
+  union { Impl_ _impl_; };
+  friend struct ::TableStruct_base_2eproto;
+};
+
+extern const ::google::protobuf::internal::ClassDataFull MutationReceipt_class_data_;
 // -------------------------------------------------------------------
 
 class LayerReloaded final : public ::google::protobuf::Message
@@ -414,7 +727,7 @@ class LayerReloaded final : public ::google::protobuf::Message
     return *reinterpret_cast<const LayerReloaded*>(
         &_LayerReloaded_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 3;
+  static constexpr int kIndexInFileMessages = 4;
   friend void swap(LayerReloaded& a, LayerReloaded& b) { a.Swap(&b); }
   inline void Swap(LayerReloaded* PROTOBUF_NONNULL other) {
     if (other == this) return;
@@ -713,11 +1026,39 @@ class Handshake final : public ::google::protobuf::Message
 
   // accessors -------------------------------------------------------
   enum : int {
+    kFeaturesFieldNumber = 10,
     kSessionIdFieldNumber = 1,
     kSessionLayerFieldNumber = 2,
     kUsdPathFieldNumber = 3,
     kUsdUriFieldNumber = 4,
+    kModeFieldNumber = 5,
+    kProfileFieldNumber = 6,
+    kMembershipIdFieldNumber = 7,
+    kEpochFieldNumber = 8,
+    kBaseRevisionFieldNumber = 9,
   };
+  // repeated string features = 10;
+  int features_size() const;
+  private:
+  int _internal_features_size() const;
+
+  public:
+  void clear_features() ;
+  const ::std::string& features(int index) const;
+  ::std::string* PROTOBUF_NONNULL mutable_features(int index);
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_features(int index, Arg_&& value, Args_... args);
+  ::std::string* PROTOBUF_NONNULL add_features();
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void add_features(Arg_&& value, Args_... args);
+  const ::google::protobuf::RepeatedPtrField<::std::string>& features() const;
+  ::google::protobuf::RepeatedPtrField<::std::string>* PROTOBUF_NONNULL mutable_features();
+
+  private:
+  const ::google::protobuf::RepeatedPtrField<::std::string>& _internal_features() const;
+  ::google::protobuf::RepeatedPtrField<::std::string>* PROTOBUF_NONNULL _internal_mutable_features();
+
+  public:
   // string session_id = 1;
   void clear_session_id() ;
   const ::std::string& session_id() const;
@@ -778,12 +1119,87 @@ class Handshake final : public ::google::protobuf::Message
   ::std::string* PROTOBUF_NONNULL _internal_mutable_usd_uri();
 
   public:
+  // string mode = 5;
+  void clear_mode() ;
+  const ::std::string& mode() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_mode(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_mode();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_mode();
+  void set_allocated_mode(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_mode() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_mode(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_mode();
+
+  public:
+  // string profile = 6;
+  void clear_profile() ;
+  const ::std::string& profile() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_profile(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_profile();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_profile();
+  void set_allocated_profile(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_profile() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_profile(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_profile();
+
+  public:
+  // string membership_id = 7;
+  void clear_membership_id() ;
+  const ::std::string& membership_id() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_membership_id(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_membership_id();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_membership_id();
+  void set_allocated_membership_id(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_membership_id() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_membership_id(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_membership_id();
+
+  public:
+  // string epoch = 8;
+  void clear_epoch() ;
+  const ::std::string& epoch() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_epoch(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_epoch();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_epoch();
+  void set_allocated_epoch(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_epoch() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_epoch(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_epoch();
+
+  public:
+  // string base_revision = 9;
+  void clear_base_revision() ;
+  const ::std::string& base_revision() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_base_revision(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_base_revision();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_base_revision();
+  void set_allocated_base_revision(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_base_revision() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_base_revision(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_base_revision();
+
+  public:
   // @@protoc_insertion_point(class_scope:idtxcore.Handshake)
  private:
   class _Internal;
   friend class ::google::protobuf::internal::TcParser;
-  static const ::google::protobuf::internal::TcParseTable<2, 4,
-                                   0, 65,
+  static const ::google::protobuf::internal::TcParseTable<4, 10,
+                                   0, 123,
                                    2>
       _table_;
 
@@ -804,10 +1220,16 @@ class Handshake final : public ::google::protobuf::Message
         const Handshake& from_msg);
     ::google::protobuf::internal::HasBits<1> _has_bits_;
     ::google::protobuf::internal::CachedSize _cached_size_;
+    ::google::protobuf::RepeatedPtrField<::std::string> features_;
     ::google::protobuf::internal::ArenaStringPtr session_id_;
     ::google::protobuf::internal::ArenaStringPtr session_layer_;
     ::google::protobuf::internal::ArenaStringPtr usd_path_;
     ::google::protobuf::internal::ArenaStringPtr usd_uri_;
+    ::google::protobuf::internal::ArenaStringPtr mode_;
+    ::google::protobuf::internal::ArenaStringPtr profile_;
+    ::google::protobuf::internal::ArenaStringPtr membership_id_;
+    ::google::protobuf::internal::ArenaStringPtr epoch_;
+    ::google::protobuf::internal::ArenaStringPtr base_revision_;
     PROTOBUF_TSAN_DECLARE_MEMBER
   };
   union { Impl_ _impl_; };
@@ -888,9 +1310,10 @@ class BaseMessage final : public ::google::protobuf::Message
     kSetPrimAttributes = 16,
     kSetPrimAttributesBroadcast = 17,
     kSetPrimAttributesAck = 18,
+    kMutationReceipt = 21,
     MESSAGE_NOT_SET = 0,
   };
-  static constexpr int kIndexInFileMessages = 4;
+  static constexpr int kIndexInFileMessages = 5;
   friend void swap(BaseMessage& a, BaseMessage& b) { a.Swap(&b); }
   inline void Swap(BaseMessage* PROTOBUF_NONNULL other) {
     if (other == this) return;
@@ -978,6 +1401,8 @@ class BaseMessage final : public ::google::protobuf::Message
   // accessors -------------------------------------------------------
   enum : int {
     kSessionIdFieldNumber = 1,
+    kOriginMembershipIdFieldNumber = 19,
+    kEpochFieldNumber = 20,
     kRequestIdFieldNumber = 8,
     kServerSeqFieldNumber = 9,
     kHandshakeFieldNumber = 2,
@@ -995,6 +1420,7 @@ class BaseMessage final : public ::google::protobuf::Message
     kSetPrimAttributesFieldNumber = 16,
     kSetPrimAttributesBroadcastFieldNumber = 17,
     kSetPrimAttributesAckFieldNumber = 18,
+    kMutationReceiptFieldNumber = 21,
   };
   // optional string session_id = 1;
   bool has_session_id() const;
@@ -1010,6 +1436,36 @@ class BaseMessage final : public ::google::protobuf::Message
   const ::std::string& _internal_session_id() const;
   PROTOBUF_ALWAYS_INLINE void _internal_set_session_id(const ::std::string& value);
   ::std::string* PROTOBUF_NONNULL _internal_mutable_session_id();
+
+  public:
+  // string origin_membership_id = 19;
+  void clear_origin_membership_id() ;
+  const ::std::string& origin_membership_id() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_origin_membership_id(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_origin_membership_id();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_origin_membership_id();
+  void set_allocated_origin_membership_id(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_origin_membership_id() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_origin_membership_id(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_origin_membership_id();
+
+  public:
+  // string epoch = 20;
+  void clear_epoch() ;
+  const ::std::string& epoch() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_epoch(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_epoch();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_epoch();
+  void set_allocated_epoch(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_epoch() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_epoch(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_epoch();
 
   public:
   // uint64 request_id = 8;
@@ -1317,6 +1773,25 @@ class BaseMessage final : public ::google::protobuf::Message
   ::idtxcore::SetPrimAttributesAck* PROTOBUF_NONNULL _internal_mutable_set_prim_attributes_ack();
 
   public:
+  // .idtxcore.MutationReceipt mutation_receipt = 21;
+  bool has_mutation_receipt() const;
+  private:
+  bool _internal_has_mutation_receipt() const;
+
+  public:
+  void clear_mutation_receipt() ;
+  const ::idtxcore::MutationReceipt& mutation_receipt() const;
+  [[nodiscard]] ::idtxcore::MutationReceipt* PROTOBUF_NULLABLE release_mutation_receipt();
+  ::idtxcore::MutationReceipt* PROTOBUF_NONNULL mutable_mutation_receipt();
+  void set_allocated_mutation_receipt(::idtxcore::MutationReceipt* PROTOBUF_NULLABLE value);
+  void unsafe_arena_set_allocated_mutation_receipt(::idtxcore::MutationReceipt* PROTOBUF_NULLABLE value);
+  ::idtxcore::MutationReceipt* PROTOBUF_NULLABLE unsafe_arena_release_mutation_receipt();
+
+  private:
+  const ::idtxcore::MutationReceipt& _internal_mutation_receipt() const;
+  ::idtxcore::MutationReceipt* PROTOBUF_NONNULL _internal_mutable_mutation_receipt();
+
+  public:
   void clear_message();
   MessageCase message_case() const;
   // @@protoc_insertion_point(class_scope:idtxcore.BaseMessage)
@@ -1337,11 +1812,12 @@ class BaseMessage final : public ::google::protobuf::Message
   void set_has_set_prim_attributes();
   void set_has_set_prim_attributes_broadcast();
   void set_has_set_prim_attributes_ack();
+  void set_has_mutation_receipt();
   inline bool has_message() const;
   inline void clear_has_message();
   friend class ::google::protobuf::internal::TcParser;
-  static const ::google::protobuf::internal::TcParseTable<4, 18,
-                                   15, 55,
+  static const ::google::protobuf::internal::TcParseTable<4, 21,
+                                   16, 80,
                                    2>
       _table_;
 
@@ -1363,6 +1839,8 @@ class BaseMessage final : public ::google::protobuf::Message
     ::google::protobuf::internal::HasBits<1> _has_bits_;
     ::google::protobuf::internal::CachedSize _cached_size_;
     ::google::protobuf::internal::ArenaStringPtr session_id_;
+    ::google::protobuf::internal::ArenaStringPtr origin_membership_id_;
+    ::google::protobuf::internal::ArenaStringPtr epoch_;
     ::uint64_t request_id_;
     ::uint64_t server_seq_;
     union MessageUnion {
@@ -1383,6 +1861,7 @@ class BaseMessage final : public ::google::protobuf::Message
       ::google::protobuf::Message* PROTOBUF_NULLABLE set_prim_attributes_;
       ::google::protobuf::Message* PROTOBUF_NULLABLE set_prim_attributes_broadcast_;
       ::google::protobuf::Message* PROTOBUF_NULLABLE set_prim_attributes_ack_;
+      ::google::protobuf::Message* PROTOBUF_NULLABLE mutation_receipt_;
     } message_;
     ::uint32_t _oneof_case_[1];
     PROTOBUF_TSAN_DECLARE_MEMBER
@@ -1414,7 +1893,7 @@ inline void Handshake::clear_session_id() {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   _impl_.session_id_.ClearToEmpty();
   ClearHasBit(_impl_._has_bits_[0],
-                  0x00000001U);
+                  0x00000002U);
 }
 inline const ::std::string& Handshake::session_id() const
     ABSL_ATTRIBUTE_LIFETIME_BOUND {
@@ -1424,13 +1903,13 @@ inline const ::std::string& Handshake::session_id() const
 template <typename Arg_, typename... Args_>
 PROTOBUF_ALWAYS_INLINE void Handshake::set_session_id(Arg_&& arg, Args_... args) {
   ::google::protobuf::internal::TSanWrite(&_impl_);
-  SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
   _impl_.session_id_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
   // @@protoc_insertion_point(field_set:idtxcore.Handshake.session_id)
 }
 inline ::std::string* PROTOBUF_NONNULL Handshake::mutable_session_id()
     ABSL_ATTRIBUTE_LIFETIME_BOUND {
-  SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
   ::std::string* _s = _internal_mutable_session_id();
   // @@protoc_insertion_point(field_mutable:idtxcore.Handshake.session_id)
   return _s;
@@ -1450,10 +1929,10 @@ inline ::std::string* PROTOBUF_NONNULL Handshake::_internal_mutable_session_id()
 inline ::std::string* PROTOBUF_NULLABLE Handshake::release_session_id() {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   // @@protoc_insertion_point(field_release:idtxcore.Handshake.session_id)
-  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000001U)) {
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000002U)) {
     return nullptr;
   }
-  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+  ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
   auto* released = _impl_.session_id_.Release();
   if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
     _impl_.session_id_.Set("", GetArena());
@@ -1463,9 +1942,9 @@ inline ::std::string* PROTOBUF_NULLABLE Handshake::release_session_id() {
 inline void Handshake::set_allocated_session_id(::std::string* PROTOBUF_NULLABLE value) {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   if (value != nullptr) {
-    SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+    SetHasBit(_impl_._has_bits_[0], 0x00000002U);
   } else {
-    ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+    ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
   }
   _impl_.session_id_.SetAllocated(value, GetArena());
   if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.session_id_.IsDefault()) {
@@ -1479,7 +1958,7 @@ inline void Handshake::clear_session_layer() {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   _impl_.session_layer_.ClearToEmpty();
   ClearHasBit(_impl_._has_bits_[0],
-                  0x00000002U);
+                  0x00000004U);
 }
 inline const ::std::string& Handshake::session_layer() const
     ABSL_ATTRIBUTE_LIFETIME_BOUND {
@@ -1489,13 +1968,13 @@ inline const ::std::string& Handshake::session_layer() const
 template <typename Arg_, typename... Args_>
 PROTOBUF_ALWAYS_INLINE void Handshake::set_session_layer(Arg_&& arg, Args_... args) {
   ::google::protobuf::internal::TSanWrite(&_impl_);
-  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
   _impl_.session_layer_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
   // @@protoc_insertion_point(field_set:idtxcore.Handshake.session_layer)
 }
 inline ::std::string* PROTOBUF_NONNULL Handshake::mutable_session_layer()
     ABSL_ATTRIBUTE_LIFETIME_BOUND {
-  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
   ::std::string* _s = _internal_mutable_session_layer();
   // @@protoc_insertion_point(field_mutable:idtxcore.Handshake.session_layer)
   return _s;
@@ -1515,10 +1994,10 @@ inline ::std::string* PROTOBUF_NONNULL Handshake::_internal_mutable_session_laye
 inline ::std::string* PROTOBUF_NULLABLE Handshake::release_session_layer() {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   // @@protoc_insertion_point(field_release:idtxcore.Handshake.session_layer)
-  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000002U)) {
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000004U)) {
     return nullptr;
   }
-  ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+  ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
   auto* released = _impl_.session_layer_.Release();
   if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
     _impl_.session_layer_.Set("", GetArena());
@@ -1528,9 +2007,9 @@ inline ::std::string* PROTOBUF_NULLABLE Handshake::release_session_layer() {
 inline void Handshake::set_allocated_session_layer(::std::string* PROTOBUF_NULLABLE value) {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   if (value != nullptr) {
-    SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+    SetHasBit(_impl_._has_bits_[0], 0x00000004U);
   } else {
-    ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+    ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
   }
   _impl_.session_layer_.SetAllocated(value, GetArena());
   if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.session_layer_.IsDefault()) {
@@ -1544,7 +2023,7 @@ inline void Handshake::clear_usd_path() {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   _impl_.usd_path_.ClearToEmpty();
   ClearHasBit(_impl_._has_bits_[0],
-                  0x00000004U);
+                  0x00000008U);
 }
 inline const ::std::string& Handshake::usd_path() const
     ABSL_ATTRIBUTE_LIFETIME_BOUND {
@@ -1554,13 +2033,13 @@ inline const ::std::string& Handshake::usd_path() const
 template <typename Arg_, typename... Args_>
 PROTOBUF_ALWAYS_INLINE void Handshake::set_usd_path(Arg_&& arg, Args_... args) {
   ::google::protobuf::internal::TSanWrite(&_impl_);
-  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  SetHasBit(_impl_._has_bits_[0], 0x00000008U);
   _impl_.usd_path_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
   // @@protoc_insertion_point(field_set:idtxcore.Handshake.usd_path)
 }
 inline ::std::string* PROTOBUF_NONNULL Handshake::mutable_usd_path()
     ABSL_ATTRIBUTE_LIFETIME_BOUND {
-  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  SetHasBit(_impl_._has_bits_[0], 0x00000008U);
   ::std::string* _s = _internal_mutable_usd_path();
   // @@protoc_insertion_point(field_mutable:idtxcore.Handshake.usd_path)
   return _s;
@@ -1580,10 +2059,10 @@ inline ::std::string* PROTOBUF_NONNULL Handshake::_internal_mutable_usd_path() {
 inline ::std::string* PROTOBUF_NULLABLE Handshake::release_usd_path() {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   // @@protoc_insertion_point(field_release:idtxcore.Handshake.usd_path)
-  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000004U)) {
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000008U)) {
     return nullptr;
   }
-  ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
+  ClearHasBit(_impl_._has_bits_[0], 0x00000008U);
   auto* released = _impl_.usd_path_.Release();
   if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
     _impl_.usd_path_.Set("", GetArena());
@@ -1593,9 +2072,9 @@ inline ::std::string* PROTOBUF_NULLABLE Handshake::release_usd_path() {
 inline void Handshake::set_allocated_usd_path(::std::string* PROTOBUF_NULLABLE value) {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   if (value != nullptr) {
-    SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+    SetHasBit(_impl_._has_bits_[0], 0x00000008U);
   } else {
-    ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
+    ClearHasBit(_impl_._has_bits_[0], 0x00000008U);
   }
   _impl_.usd_path_.SetAllocated(value, GetArena());
   if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.usd_path_.IsDefault()) {
@@ -1609,7 +2088,7 @@ inline void Handshake::clear_usd_uri() {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   _impl_.usd_uri_.ClearToEmpty();
   ClearHasBit(_impl_._has_bits_[0],
-                  0x00000008U);
+                  0x00000010U);
 }
 inline const ::std::string& Handshake::usd_uri() const
     ABSL_ATTRIBUTE_LIFETIME_BOUND {
@@ -1619,13 +2098,13 @@ inline const ::std::string& Handshake::usd_uri() const
 template <typename Arg_, typename... Args_>
 PROTOBUF_ALWAYS_INLINE void Handshake::set_usd_uri(Arg_&& arg, Args_... args) {
   ::google::protobuf::internal::TSanWrite(&_impl_);
-  SetHasBit(_impl_._has_bits_[0], 0x00000008U);
+  SetHasBit(_impl_._has_bits_[0], 0x00000010U);
   _impl_.usd_uri_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
   // @@protoc_insertion_point(field_set:idtxcore.Handshake.usd_uri)
 }
 inline ::std::string* PROTOBUF_NONNULL Handshake::mutable_usd_uri()
     ABSL_ATTRIBUTE_LIFETIME_BOUND {
-  SetHasBit(_impl_._has_bits_[0], 0x00000008U);
+  SetHasBit(_impl_._has_bits_[0], 0x00000010U);
   ::std::string* _s = _internal_mutable_usd_uri();
   // @@protoc_insertion_point(field_mutable:idtxcore.Handshake.usd_uri)
   return _s;
@@ -1645,10 +2124,10 @@ inline ::std::string* PROTOBUF_NONNULL Handshake::_internal_mutable_usd_uri() {
 inline ::std::string* PROTOBUF_NULLABLE Handshake::release_usd_uri() {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   // @@protoc_insertion_point(field_release:idtxcore.Handshake.usd_uri)
-  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000008U)) {
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000010U)) {
     return nullptr;
   }
-  ClearHasBit(_impl_._has_bits_[0], 0x00000008U);
+  ClearHasBit(_impl_._has_bits_[0], 0x00000010U);
   auto* released = _impl_.usd_uri_.Release();
   if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
     _impl_.usd_uri_.Set("", GetArena());
@@ -1658,9 +2137,9 @@ inline ::std::string* PROTOBUF_NULLABLE Handshake::release_usd_uri() {
 inline void Handshake::set_allocated_usd_uri(::std::string* PROTOBUF_NULLABLE value) {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   if (value != nullptr) {
-    SetHasBit(_impl_._has_bits_[0], 0x00000008U);
+    SetHasBit(_impl_._has_bits_[0], 0x00000010U);
   } else {
-    ClearHasBit(_impl_._has_bits_[0], 0x00000008U);
+    ClearHasBit(_impl_._has_bits_[0], 0x00000010U);
   }
   _impl_.usd_uri_.SetAllocated(value, GetArena());
   if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.usd_uri_.IsDefault()) {
@@ -1669,13 +2148,706 @@ inline void Handshake::set_allocated_usd_uri(::std::string* PROTOBUF_NULLABLE va
   // @@protoc_insertion_point(field_set_allocated:idtxcore.Handshake.usd_uri)
 }
 
+// string mode = 5;
+inline void Handshake::clear_mode() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.mode_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0],
+                  0x00000020U);
+}
+inline const ::std::string& Handshake::mode() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.Handshake.mode)
+  return _internal_mode();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void Handshake::set_mode(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000020U);
+  _impl_.mode_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:idtxcore.Handshake.mode)
+}
+inline ::std::string* PROTOBUF_NONNULL Handshake::mutable_mode()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000020U);
+  ::std::string* _s = _internal_mutable_mode();
+  // @@protoc_insertion_point(field_mutable:idtxcore.Handshake.mode)
+  return _s;
+}
+inline const ::std::string& Handshake::_internal_mode() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.mode_.Get();
+}
+inline void Handshake::_internal_set_mode(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.mode_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL Handshake::_internal_mutable_mode() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.mode_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE Handshake::release_mode() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:idtxcore.Handshake.mode)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000020U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000020U);
+  auto* released = _impl_.mode_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.mode_.Set("", GetArena());
+  }
+  return released;
+}
+inline void Handshake::set_allocated_mode(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000020U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000020U);
+  }
+  _impl_.mode_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.mode_.IsDefault()) {
+    _impl_.mode_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:idtxcore.Handshake.mode)
+}
+
+// string profile = 6;
+inline void Handshake::clear_profile() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.profile_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0],
+                  0x00000040U);
+}
+inline const ::std::string& Handshake::profile() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.Handshake.profile)
+  return _internal_profile();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void Handshake::set_profile(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000040U);
+  _impl_.profile_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:idtxcore.Handshake.profile)
+}
+inline ::std::string* PROTOBUF_NONNULL Handshake::mutable_profile()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000040U);
+  ::std::string* _s = _internal_mutable_profile();
+  // @@protoc_insertion_point(field_mutable:idtxcore.Handshake.profile)
+  return _s;
+}
+inline const ::std::string& Handshake::_internal_profile() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.profile_.Get();
+}
+inline void Handshake::_internal_set_profile(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.profile_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL Handshake::_internal_mutable_profile() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.profile_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE Handshake::release_profile() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:idtxcore.Handshake.profile)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000040U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000040U);
+  auto* released = _impl_.profile_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.profile_.Set("", GetArena());
+  }
+  return released;
+}
+inline void Handshake::set_allocated_profile(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000040U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000040U);
+  }
+  _impl_.profile_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.profile_.IsDefault()) {
+    _impl_.profile_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:idtxcore.Handshake.profile)
+}
+
+// string membership_id = 7;
+inline void Handshake::clear_membership_id() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.membership_id_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0],
+                  0x00000080U);
+}
+inline const ::std::string& Handshake::membership_id() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.Handshake.membership_id)
+  return _internal_membership_id();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void Handshake::set_membership_id(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000080U);
+  _impl_.membership_id_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:idtxcore.Handshake.membership_id)
+}
+inline ::std::string* PROTOBUF_NONNULL Handshake::mutable_membership_id()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000080U);
+  ::std::string* _s = _internal_mutable_membership_id();
+  // @@protoc_insertion_point(field_mutable:idtxcore.Handshake.membership_id)
+  return _s;
+}
+inline const ::std::string& Handshake::_internal_membership_id() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.membership_id_.Get();
+}
+inline void Handshake::_internal_set_membership_id(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.membership_id_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL Handshake::_internal_mutable_membership_id() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.membership_id_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE Handshake::release_membership_id() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:idtxcore.Handshake.membership_id)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000080U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000080U);
+  auto* released = _impl_.membership_id_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.membership_id_.Set("", GetArena());
+  }
+  return released;
+}
+inline void Handshake::set_allocated_membership_id(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000080U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000080U);
+  }
+  _impl_.membership_id_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.membership_id_.IsDefault()) {
+    _impl_.membership_id_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:idtxcore.Handshake.membership_id)
+}
+
+// string epoch = 8;
+inline void Handshake::clear_epoch() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.epoch_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0],
+                  0x00000100U);
+}
+inline const ::std::string& Handshake::epoch() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.Handshake.epoch)
+  return _internal_epoch();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void Handshake::set_epoch(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000100U);
+  _impl_.epoch_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:idtxcore.Handshake.epoch)
+}
+inline ::std::string* PROTOBUF_NONNULL Handshake::mutable_epoch()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000100U);
+  ::std::string* _s = _internal_mutable_epoch();
+  // @@protoc_insertion_point(field_mutable:idtxcore.Handshake.epoch)
+  return _s;
+}
+inline const ::std::string& Handshake::_internal_epoch() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.epoch_.Get();
+}
+inline void Handshake::_internal_set_epoch(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.epoch_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL Handshake::_internal_mutable_epoch() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.epoch_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE Handshake::release_epoch() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:idtxcore.Handshake.epoch)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000100U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000100U);
+  auto* released = _impl_.epoch_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.epoch_.Set("", GetArena());
+  }
+  return released;
+}
+inline void Handshake::set_allocated_epoch(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000100U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000100U);
+  }
+  _impl_.epoch_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.epoch_.IsDefault()) {
+    _impl_.epoch_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:idtxcore.Handshake.epoch)
+}
+
+// string base_revision = 9;
+inline void Handshake::clear_base_revision() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.base_revision_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0],
+                  0x00000200U);
+}
+inline const ::std::string& Handshake::base_revision() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.Handshake.base_revision)
+  return _internal_base_revision();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void Handshake::set_base_revision(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000200U);
+  _impl_.base_revision_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:idtxcore.Handshake.base_revision)
+}
+inline ::std::string* PROTOBUF_NONNULL Handshake::mutable_base_revision()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000200U);
+  ::std::string* _s = _internal_mutable_base_revision();
+  // @@protoc_insertion_point(field_mutable:idtxcore.Handshake.base_revision)
+  return _s;
+}
+inline const ::std::string& Handshake::_internal_base_revision() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.base_revision_.Get();
+}
+inline void Handshake::_internal_set_base_revision(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.base_revision_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL Handshake::_internal_mutable_base_revision() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.base_revision_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE Handshake::release_base_revision() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:idtxcore.Handshake.base_revision)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000200U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000200U);
+  auto* released = _impl_.base_revision_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.base_revision_.Set("", GetArena());
+  }
+  return released;
+}
+inline void Handshake::set_allocated_base_revision(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000200U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000200U);
+  }
+  _impl_.base_revision_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.base_revision_.IsDefault()) {
+    _impl_.base_revision_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:idtxcore.Handshake.base_revision)
+}
+
+// repeated string features = 10;
+inline int Handshake::_internal_features_size() const {
+  return _internal_features().size();
+}
+inline int Handshake::features_size() const {
+  return _internal_features_size();
+}
+inline void Handshake::clear_features() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.features_.Clear();
+  ClearHasBitForRepeated(_impl_._has_bits_[0],
+                  0x00000001U);
+}
+inline ::std::string* PROTOBUF_NONNULL Handshake::add_features()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  ::std::string* _s =
+      _internal_mutable_features()->InternalAddWithArena(
+          ::google::protobuf::MessageLite::internal_visibility(), GetArena());
+  SetHasBitForRepeated(_impl_._has_bits_[0], 0x00000001U);
+  // @@protoc_insertion_point(field_add_mutable:idtxcore.Handshake.features)
+  return _s;
+}
+inline const ::std::string& Handshake::features(int index) const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.Handshake.features)
+  return _internal_features().Get(index);
+}
+inline ::std::string* PROTOBUF_NONNULL Handshake::mutable_features(int index)
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_mutable:idtxcore.Handshake.features)
+  return _internal_mutable_features()->Mutable(index);
+}
+template <typename Arg_, typename... Args_>
+inline void Handshake::set_features(int index, Arg_&& value, Args_... args) {
+  ::google::protobuf::internal::AssignToString(*_internal_mutable_features()->Mutable(index), ::std::forward<Arg_>(value),
+                        args... );
+  // @@protoc_insertion_point(field_set:idtxcore.Handshake.features)
+}
+template <typename Arg_, typename... Args_>
+inline void Handshake::add_features(Arg_&& value, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  ::google::protobuf::internal::AddToRepeatedPtrField(
+      ::google::protobuf::MessageLite::internal_visibility(), GetArena(),
+      *_internal_mutable_features(), ::std::forward<Arg_>(value),
+      args... );
+  SetHasBitForRepeated(_impl_._has_bits_[0], 0x00000001U);
+  // @@protoc_insertion_point(field_add:idtxcore.Handshake.features)
+}
+inline const ::google::protobuf::RepeatedPtrField<::std::string>& Handshake::features()
+    const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_list:idtxcore.Handshake.features)
+  return _internal_features();
+}
+inline ::google::protobuf::RepeatedPtrField<::std::string>* PROTOBUF_NONNULL
+Handshake::mutable_features() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBitForRepeated(_impl_._has_bits_[0], 0x00000001U);
+  // @@protoc_insertion_point(field_mutable_list:idtxcore.Handshake.features)
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _internal_mutable_features();
+}
+inline const ::google::protobuf::RepeatedPtrField<::std::string>&
+Handshake::_internal_features() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.features_;
+}
+inline ::google::protobuf::RepeatedPtrField<::std::string>* PROTOBUF_NONNULL
+Handshake::_internal_mutable_features() {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return &_impl_.features_;
+}
+
 // -------------------------------------------------------------------
 
 // SnapshotComplete
 
+// string epoch = 1;
+inline void SnapshotComplete::clear_epoch() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.epoch_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0],
+                  0x00000001U);
+}
+inline const ::std::string& SnapshotComplete::epoch() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.SnapshotComplete.epoch)
+  return _internal_epoch();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void SnapshotComplete::set_epoch(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  _impl_.epoch_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:idtxcore.SnapshotComplete.epoch)
+}
+inline ::std::string* PROTOBUF_NONNULL SnapshotComplete::mutable_epoch()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  ::std::string* _s = _internal_mutable_epoch();
+  // @@protoc_insertion_point(field_mutable:idtxcore.SnapshotComplete.epoch)
+  return _s;
+}
+inline const ::std::string& SnapshotComplete::_internal_epoch() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.epoch_.Get();
+}
+inline void SnapshotComplete::_internal_set_epoch(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.epoch_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL SnapshotComplete::_internal_mutable_epoch() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.epoch_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE SnapshotComplete::release_epoch() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:idtxcore.SnapshotComplete.epoch)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000001U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+  auto* released = _impl_.epoch_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.epoch_.Set("", GetArena());
+  }
+  return released;
+}
+inline void SnapshotComplete::set_allocated_epoch(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+  }
+  _impl_.epoch_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.epoch_.IsDefault()) {
+    _impl_.epoch_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:idtxcore.SnapshotComplete.epoch)
+}
+
+// string base_revision = 2;
+inline void SnapshotComplete::clear_base_revision() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.base_revision_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0],
+                  0x00000002U);
+}
+inline const ::std::string& SnapshotComplete::base_revision() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.SnapshotComplete.base_revision)
+  return _internal_base_revision();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void SnapshotComplete::set_base_revision(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  _impl_.base_revision_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:idtxcore.SnapshotComplete.base_revision)
+}
+inline ::std::string* PROTOBUF_NONNULL SnapshotComplete::mutable_base_revision()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  ::std::string* _s = _internal_mutable_base_revision();
+  // @@protoc_insertion_point(field_mutable:idtxcore.SnapshotComplete.base_revision)
+  return _s;
+}
+inline const ::std::string& SnapshotComplete::_internal_base_revision() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.base_revision_.Get();
+}
+inline void SnapshotComplete::_internal_set_base_revision(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.base_revision_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL SnapshotComplete::_internal_mutable_base_revision() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.base_revision_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE SnapshotComplete::release_base_revision() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:idtxcore.SnapshotComplete.base_revision)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000002U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+  auto* released = _impl_.base_revision_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.base_revision_.Set("", GetArena());
+  }
+  return released;
+}
+inline void SnapshotComplete::set_allocated_base_revision(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+  }
+  _impl_.base_revision_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.base_revision_.IsDefault()) {
+    _impl_.base_revision_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:idtxcore.SnapshotComplete.base_revision)
+}
+
+// uint64 durable_seq = 3;
+inline void SnapshotComplete::clear_durable_seq() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.durable_seq_ = ::uint64_t{0u};
+  ClearHasBit(_impl_._has_bits_[0],
+                  0x00000004U);
+}
+inline ::uint64_t SnapshotComplete::durable_seq() const {
+  // @@protoc_insertion_point(field_get:idtxcore.SnapshotComplete.durable_seq)
+  return _internal_durable_seq();
+}
+inline void SnapshotComplete::set_durable_seq(::uint64_t value) {
+  _internal_set_durable_seq(value);
+  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  // @@protoc_insertion_point(field_set:idtxcore.SnapshotComplete.durable_seq)
+}
+inline ::uint64_t SnapshotComplete::_internal_durable_seq() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.durable_seq_;
+}
+inline void SnapshotComplete::_internal_set_durable_seq(::uint64_t value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.durable_seq_ = value;
+}
+
 // -------------------------------------------------------------------
 
 // SnapshotRequest
+
+// -------------------------------------------------------------------
+
+// MutationReceipt
+
+// repeated bytes canonical_frames = 1;
+inline int MutationReceipt::_internal_canonical_frames_size() const {
+  return _internal_canonical_frames().size();
+}
+inline int MutationReceipt::canonical_frames_size() const {
+  return _internal_canonical_frames_size();
+}
+inline void MutationReceipt::clear_canonical_frames() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.canonical_frames_.Clear();
+  ClearHasBitForRepeated(_impl_._has_bits_[0],
+                  0x00000001U);
+}
+inline ::std::string* PROTOBUF_NONNULL MutationReceipt::add_canonical_frames()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  ::std::string* _s =
+      _internal_mutable_canonical_frames()->InternalAddWithArena(
+          ::google::protobuf::MessageLite::internal_visibility(), GetArena());
+  SetHasBitForRepeated(_impl_._has_bits_[0], 0x00000001U);
+  // @@protoc_insertion_point(field_add_mutable:idtxcore.MutationReceipt.canonical_frames)
+  return _s;
+}
+inline const ::std::string& MutationReceipt::canonical_frames(int index) const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.MutationReceipt.canonical_frames)
+  return _internal_canonical_frames().Get(index);
+}
+inline ::std::string* PROTOBUF_NONNULL MutationReceipt::mutable_canonical_frames(int index)
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_mutable:idtxcore.MutationReceipt.canonical_frames)
+  return _internal_mutable_canonical_frames()->Mutable(index);
+}
+template <typename Arg_, typename... Args_>
+inline void MutationReceipt::set_canonical_frames(int index, Arg_&& value, Args_... args) {
+  ::google::protobuf::internal::AssignToString(*_internal_mutable_canonical_frames()->Mutable(index), ::std::forward<Arg_>(value),
+                        args... , ::google::protobuf::internal::BytesTag{});
+  // @@protoc_insertion_point(field_set:idtxcore.MutationReceipt.canonical_frames)
+}
+template <typename Arg_, typename... Args_>
+inline void MutationReceipt::add_canonical_frames(Arg_&& value, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  ::google::protobuf::internal::AddToRepeatedPtrField(
+      ::google::protobuf::MessageLite::internal_visibility(), GetArena(),
+      *_internal_mutable_canonical_frames(), ::std::forward<Arg_>(value),
+      args... , ::google::protobuf::internal::BytesTag{});
+  SetHasBitForRepeated(_impl_._has_bits_[0], 0x00000001U);
+  // @@protoc_insertion_point(field_add:idtxcore.MutationReceipt.canonical_frames)
+}
+inline const ::google::protobuf::RepeatedPtrField<::std::string>& MutationReceipt::canonical_frames()
+    const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_list:idtxcore.MutationReceipt.canonical_frames)
+  return _internal_canonical_frames();
+}
+inline ::google::protobuf::RepeatedPtrField<::std::string>* PROTOBUF_NONNULL
+MutationReceipt::mutable_canonical_frames() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBitForRepeated(_impl_._has_bits_[0], 0x00000001U);
+  // @@protoc_insertion_point(field_mutable_list:idtxcore.MutationReceipt.canonical_frames)
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _internal_mutable_canonical_frames();
+}
+inline const ::google::protobuf::RepeatedPtrField<::std::string>&
+MutationReceipt::_internal_canonical_frames() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.canonical_frames_;
+}
+inline ::google::protobuf::RepeatedPtrField<::std::string>* PROTOBUF_NONNULL
+MutationReceipt::_internal_mutable_canonical_frames() {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return &_impl_.canonical_frames_;
+}
+
+// string status = 2;
+inline void MutationReceipt::clear_status() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.status_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0],
+                  0x00000002U);
+}
+inline const ::std::string& MutationReceipt::status() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.MutationReceipt.status)
+  return _internal_status();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void MutationReceipt::set_status(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  _impl_.status_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:idtxcore.MutationReceipt.status)
+}
+inline ::std::string* PROTOBUF_NONNULL MutationReceipt::mutable_status()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  ::std::string* _s = _internal_mutable_status();
+  // @@protoc_insertion_point(field_mutable:idtxcore.MutationReceipt.status)
+  return _s;
+}
+inline const ::std::string& MutationReceipt::_internal_status() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.status_.Get();
+}
+inline void MutationReceipt::_internal_set_status(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.status_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL MutationReceipt::_internal_mutable_status() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.status_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE MutationReceipt::release_status() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:idtxcore.MutationReceipt.status)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000002U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+  auto* released = _impl_.status_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.status_.Set("", GetArena());
+  }
+  return released;
+}
+inline void MutationReceipt::set_allocated_status(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+  }
+  _impl_.status_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.status_.IsDefault()) {
+    _impl_.status_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:idtxcore.MutationReceipt.status)
+}
 
 // -------------------------------------------------------------------
 
@@ -2993,12 +4165,94 @@ inline ::idtxcore::SetPrimAttributesAck* PROTOBUF_NONNULL BaseMessage::mutable_s
   return _msg;
 }
 
+// .idtxcore.MutationReceipt mutation_receipt = 21;
+inline bool BaseMessage::has_mutation_receipt() const {
+  return message_case() == kMutationReceipt;
+}
+inline bool BaseMessage::_internal_has_mutation_receipt() const {
+  return message_case() == kMutationReceipt;
+}
+inline void BaseMessage::set_has_mutation_receipt() {
+  _impl_._oneof_case_[0] = kMutationReceipt;
+}
+inline void BaseMessage::clear_mutation_receipt() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (message_case() == kMutationReceipt) {
+    if (GetArena() == nullptr) {
+      delete _impl_.message_.mutation_receipt_;
+    } else if (::google::protobuf::internal::DebugHardenClearOneofMessageOnArena()) {
+      ::google::protobuf::internal::MaybePoisonAfterClear(_impl_.message_.mutation_receipt_);
+    }
+    clear_has_message();
+  }
+}
+inline ::idtxcore::MutationReceipt* PROTOBUF_NULLABLE BaseMessage::release_mutation_receipt() {
+  // @@protoc_insertion_point(field_release:idtxcore.BaseMessage.mutation_receipt)
+  if (message_case() == kMutationReceipt) {
+    clear_has_message();
+    auto* temp = reinterpret_cast<::idtxcore::MutationReceipt*>(_impl_.message_.mutation_receipt_);
+    if (GetArena() != nullptr) {
+      temp = ::google::protobuf::internal::DuplicateIfNonNull(temp);
+    }
+    _impl_.message_.mutation_receipt_ = nullptr;
+    return temp;
+  } else {
+    return nullptr;
+  }
+}
+inline const ::idtxcore::MutationReceipt& BaseMessage::_internal_mutation_receipt() const {
+  return message_case() == kMutationReceipt ? static_cast<const ::idtxcore::MutationReceipt&>(*reinterpret_cast<::idtxcore::MutationReceipt*>(_impl_.message_.mutation_receipt_))
+                     : reinterpret_cast<const ::idtxcore::MutationReceipt&>(::idtxcore::_MutationReceipt_default_instance_);
+}
+inline const ::idtxcore::MutationReceipt& BaseMessage::mutation_receipt() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.BaseMessage.mutation_receipt)
+  return _internal_mutation_receipt();
+}
+inline ::idtxcore::MutationReceipt* PROTOBUF_NULLABLE BaseMessage::unsafe_arena_release_mutation_receipt() {
+  // @@protoc_insertion_point(field_unsafe_arena_release:idtxcore.BaseMessage.mutation_receipt)
+  if (message_case() == kMutationReceipt) {
+    clear_has_message();
+    auto* temp = reinterpret_cast<::idtxcore::MutationReceipt*>(_impl_.message_.mutation_receipt_);
+    _impl_.message_.mutation_receipt_ = nullptr;
+    return temp;
+  } else {
+    return nullptr;
+  }
+}
+inline void BaseMessage::unsafe_arena_set_allocated_mutation_receipt(
+    ::idtxcore::MutationReceipt* PROTOBUF_NULLABLE value) {
+  // We rely on the oneof clear method to free the earlier contents
+  // of this oneof. We can directly use the pointer we're given to
+  // set the new value.
+  clear_message();
+  if (value) {
+    set_has_mutation_receipt();
+    _impl_.message_.mutation_receipt_ = reinterpret_cast<::google::protobuf::Message*>(value);
+  }
+  // @@protoc_insertion_point(field_unsafe_arena_set_allocated:idtxcore.BaseMessage.mutation_receipt)
+}
+inline ::idtxcore::MutationReceipt* PROTOBUF_NONNULL BaseMessage::_internal_mutable_mutation_receipt() {
+  if (message_case() != kMutationReceipt) {
+    clear_message();
+    set_has_mutation_receipt();
+    _impl_.message_.mutation_receipt_ = reinterpret_cast<::google::protobuf::Message*>(
+        ::google::protobuf::Message::DefaultConstruct<::idtxcore::MutationReceipt>(GetArena()));
+  }
+  return reinterpret_cast<::idtxcore::MutationReceipt*>(_impl_.message_.mutation_receipt_);
+}
+inline ::idtxcore::MutationReceipt* PROTOBUF_NONNULL BaseMessage::mutable_mutation_receipt()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  ::idtxcore::MutationReceipt* _msg = _internal_mutable_mutation_receipt();
+  // @@protoc_insertion_point(field_mutable:idtxcore.BaseMessage.mutation_receipt)
+  return _msg;
+}
+
 // uint64 request_id = 8;
 inline void BaseMessage::clear_request_id() {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   _impl_.request_id_ = ::uint64_t{0u};
   ClearHasBit(_impl_._has_bits_[0],
-                  0x00000002U);
+                  0x00000008U);
 }
 inline ::uint64_t BaseMessage::request_id() const {
   // @@protoc_insertion_point(field_get:idtxcore.BaseMessage.request_id)
@@ -3006,7 +4260,7 @@ inline ::uint64_t BaseMessage::request_id() const {
 }
 inline void BaseMessage::set_request_id(::uint64_t value) {
   _internal_set_request_id(value);
-  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  SetHasBit(_impl_._has_bits_[0], 0x00000008U);
   // @@protoc_insertion_point(field_set:idtxcore.BaseMessage.request_id)
 }
 inline ::uint64_t BaseMessage::_internal_request_id() const {
@@ -3023,7 +4277,7 @@ inline void BaseMessage::clear_server_seq() {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   _impl_.server_seq_ = ::uint64_t{0u};
   ClearHasBit(_impl_._has_bits_[0],
-                  0x00000004U);
+                  0x00000010U);
 }
 inline ::uint64_t BaseMessage::server_seq() const {
   // @@protoc_insertion_point(field_get:idtxcore.BaseMessage.server_seq)
@@ -3031,7 +4285,7 @@ inline ::uint64_t BaseMessage::server_seq() const {
 }
 inline void BaseMessage::set_server_seq(::uint64_t value) {
   _internal_set_server_seq(value);
-  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  SetHasBit(_impl_._has_bits_[0], 0x00000010U);
   // @@protoc_insertion_point(field_set:idtxcore.BaseMessage.server_seq)
 }
 inline ::uint64_t BaseMessage::_internal_server_seq() const {
@@ -3041,6 +4295,136 @@ inline ::uint64_t BaseMessage::_internal_server_seq() const {
 inline void BaseMessage::_internal_set_server_seq(::uint64_t value) {
   ::google::protobuf::internal::TSanWrite(&_impl_);
   _impl_.server_seq_ = value;
+}
+
+// string origin_membership_id = 19;
+inline void BaseMessage::clear_origin_membership_id() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.origin_membership_id_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0],
+                  0x00000002U);
+}
+inline const ::std::string& BaseMessage::origin_membership_id() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.BaseMessage.origin_membership_id)
+  return _internal_origin_membership_id();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void BaseMessage::set_origin_membership_id(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  _impl_.origin_membership_id_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:idtxcore.BaseMessage.origin_membership_id)
+}
+inline ::std::string* PROTOBUF_NONNULL BaseMessage::mutable_origin_membership_id()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  ::std::string* _s = _internal_mutable_origin_membership_id();
+  // @@protoc_insertion_point(field_mutable:idtxcore.BaseMessage.origin_membership_id)
+  return _s;
+}
+inline const ::std::string& BaseMessage::_internal_origin_membership_id() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.origin_membership_id_.Get();
+}
+inline void BaseMessage::_internal_set_origin_membership_id(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.origin_membership_id_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL BaseMessage::_internal_mutable_origin_membership_id() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.origin_membership_id_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE BaseMessage::release_origin_membership_id() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:idtxcore.BaseMessage.origin_membership_id)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000002U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+  auto* released = _impl_.origin_membership_id_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.origin_membership_id_.Set("", GetArena());
+  }
+  return released;
+}
+inline void BaseMessage::set_allocated_origin_membership_id(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+  }
+  _impl_.origin_membership_id_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.origin_membership_id_.IsDefault()) {
+    _impl_.origin_membership_id_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:idtxcore.BaseMessage.origin_membership_id)
+}
+
+// string epoch = 20;
+inline void BaseMessage::clear_epoch() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.epoch_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0],
+                  0x00000004U);
+}
+inline const ::std::string& BaseMessage::epoch() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.BaseMessage.epoch)
+  return _internal_epoch();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void BaseMessage::set_epoch(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  _impl_.epoch_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:idtxcore.BaseMessage.epoch)
+}
+inline ::std::string* PROTOBUF_NONNULL BaseMessage::mutable_epoch()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  ::std::string* _s = _internal_mutable_epoch();
+  // @@protoc_insertion_point(field_mutable:idtxcore.BaseMessage.epoch)
+  return _s;
+}
+inline const ::std::string& BaseMessage::_internal_epoch() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.epoch_.Get();
+}
+inline void BaseMessage::_internal_set_epoch(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.epoch_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL BaseMessage::_internal_mutable_epoch() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.epoch_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE BaseMessage::release_epoch() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:idtxcore.BaseMessage.epoch)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000004U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
+  auto* released = _impl_.epoch_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.epoch_.Set("", GetArena());
+  }
+  return released;
+}
+inline void BaseMessage::set_allocated_epoch(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
+  }
+  _impl_.epoch_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.epoch_.IsDefault()) {
+    _impl_.epoch_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:idtxcore.BaseMessage.epoch)
 }
 
 inline bool BaseMessage::has_message() const {
