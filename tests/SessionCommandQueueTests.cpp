@@ -654,10 +654,12 @@ TEST_CASE("create with attributes: the broadcast carries them and the authored s
     REQUIRE(created.size() == 1);
     const auto& cp = created.front().create_prim_broadcast();
     CHECK(cp.size() == doctest::Approx(3.0));
-    REQUIRE(cp.attributes_size() == 2);
+    REQUIRE(cp.attributes_size() == 3);
     CHECK(cp.attributes(0).name() == "size");
     CHECK(cp.attributes(1).name() == "primvars:displayColor");
     CHECK(cp.attributes(1).type_name() == "color3f");
+    CHECK(cp.attributes(2).name() == "extent"); // computed from size 3
+    CHECK(cp.attributes(2).value().doubles(5) == doctest::Approx(1.5));
 
     std::vector<idtxcore::BaseMessage> received;
     const auto ack = WaitForAck(a, 7, received);
@@ -739,6 +741,198 @@ TEST_CASE("join snapshot: a created prim reports its authored size and attribute
     for (const auto& attribute : attribute_frame->attributes())
         has_color = has_color || attribute.name() == "primvars:displayColor";
     CHECK(has_color);
+}
+
+namespace
+{
+// What a late joiner's snapshot reports: create frames by prim name, attribute
+// frames by prim path.
+struct JoinSnapshot
+{
+    bool complete = false;
+    std::map<std::string, idtxcore::CreatePrimBroadcast> creates;
+    std::map<std::string, std::vector<idtxcore::PrimAttribute>> attributes;
+};
+
+JoinSnapshot ReadJoinSnapshot(const TestServer& server, const std::string& sid)
+{
+    JoinSnapshot out;
+    WsTestClient ws;
+    auto conn = ws.Connect("127.0.0.1", server.port(), "/ws?sid=" + sid);
+    REQUIRE(conn.handshake_ok);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+    while (!out.complete && std::chrono::steady_clock::now() < deadline)
+    {
+        auto frame = ws.ReadBinary(std::chrono::milliseconds{2000});
+        if (!frame) break;
+        idtxcore::BaseMessage msg;
+        if (!idtx::tests::ParseBaseMessage(*frame, msg)) continue;
+        if (msg.message_case() == idtxcore::BaseMessage::kCreatePrimBroadcast)
+            out.creates[msg.create_prim_broadcast().prim_name()] = msg.create_prim_broadcast();
+        else if (msg.message_case() == idtxcore::BaseMessage::kSetPrimAttributesBroadcast)
+        {
+            auto& attrs = out.attributes[msg.set_prim_attributes_broadcast().prim_path()];
+            for (const auto& a : msg.set_prim_attributes_broadcast().attributes()) attrs.push_back(a);
+        }
+        else if (IsSnapshotComplete(msg))
+            out.complete = true;
+    }
+    return out;
+}
+
+const idtxcore::PrimAttribute* FindAttribute(const std::vector<idtxcore::PrimAttribute>& attrs,
+                                             const std::string& name)
+{
+    for (const auto& a : attrs)
+        if (a.name() == name) return &a;
+    return nullptr;
+}
+
+// Every attribute a live broadcast reported is in the snapshot with the same value.
+void CheckLiveMatchesSnapshot(const std::vector<idtxcore::PrimAttribute>& live,
+                              const std::vector<idtxcore::PrimAttribute>& snapshot)
+{
+    for (const auto& a : live)
+    {
+        CAPTURE(a.name());
+        const auto* s = FindAttribute(snapshot, a.name());
+        REQUIRE(s != nullptr);
+        CHECK(s->SerializeAsString() == a.SerializeAsString());
+    }
+}
+
+idtxcore::CreatePrimBroadcast CreateCube(WsTestClient& ws, const std::string& sid, std::uint64_t request_id,
+                                        const std::vector<idtxcore::PrimAttribute>& attributes)
+{
+    ws.SendBinary(BuildCreateWithAttributes(sid, request_id, attributes));
+    const auto created = Collect(ws, 1, std::chrono::seconds{5}, [](const idtxcore::BaseMessage& m) {
+        return m.message_case() == idtxcore::BaseMessage::kCreatePrimBroadcast;
+    });
+    REQUIRE(created.size() == 1);
+    return created.front().create_prim_broadcast();
+}
+
+std::vector<idtxcore::PrimAttribute> Attributes(const idtxcore::CreatePrimBroadcast& cp)
+{
+    return {cp.attributes().begin(), cp.attributes().end()};
+}
+
+// The SetPrimAttributesAck for @p request_id; @p received gets every frame up to it.
+std::optional<idtxcore::BaseMessage> WaitForAttributesAck(WsTestClient& ws, std::uint64_t request_id,
+                                                          std::vector<idtxcore::BaseMessage>& received)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+        auto frame = ws.ReadBinary(std::chrono::milliseconds{2000});
+        if (!frame) break;
+        idtxcore::BaseMessage msg;
+        if (!idtx::tests::ParseBaseMessage(*frame, msg)) continue;
+        received.push_back(msg);
+        if (msg.message_case() == idtxcore::BaseMessage::kSetPrimAttributesAck && msg.request_id() == request_id)
+            return msg;
+    }
+    return std::nullopt;
+}
+} // namespace
+
+TEST_CASE("create: the live broadcast matches what a late joiner receives")
+{
+    TestServer server;
+    server.WaitReady();
+    const std::string sid = CreateSession(server, "collaborative_edit");
+    WsTestClient a;
+    Join(a, server, sid);
+
+    // An explicit extent is kept; without one the extent follows the size.
+    const auto explicit_extent = CreateCube(
+        a, sid, 11,
+        {idtx::tests::MakeDoubleAttr("size", "double", {3.0}),
+         idtx::tests::MakeDoubleAttr("extent", "float3", {-10, -10, -10, 10, 10, 10}, /*is_array=*/true)});
+    const auto computed_extent = CreateCube(a, sid, 12, {idtx::tests::MakeDoubleAttr("size", "double", {3.0})});
+    const auto plain = CreateCube(a, sid, 13, {});
+
+    const JoinSnapshot snapshot = ReadJoinSnapshot(server, sid);
+    REQUIRE(snapshot.complete);
+    for (const auto* live : {&explicit_extent, &computed_extent, &plain})
+    {
+        CAPTURE(live->prim_name());
+        const std::string path = live->parent_path() + "/" + live->prim_name();
+        REQUIRE(snapshot.creates.count(live->prim_name()) == 1);
+        CHECK(snapshot.creates.at(live->prim_name()).size() == doctest::Approx(live->size()));
+        REQUIRE(snapshot.attributes.count(path) == 1);
+        REQUIRE(FindAttribute(Attributes(*live), "extent") != nullptr);
+        CheckLiveMatchesSnapshot(Attributes(*live), snapshot.attributes.at(path));
+    }
+    CHECK(FindAttribute(Attributes(explicit_extent), "extent")->value().doubles(5) == doctest::Approx(10.0));
+    CHECK(FindAttribute(Attributes(computed_extent), "extent")->value().doubles(5) == doctest::Approx(1.5));
+    // The test stage is in centimetres: a 1 m cube is 100 units across.
+    CHECK(FindAttribute(Attributes(plain), "extent")->value().doubles(5) == doctest::Approx(50.0));
+}
+
+TEST_CASE("attribute edit of a dimension updates the extent; broadcast and snapshot agree")
+{
+    TestServer server;
+    server.WaitReady();
+    const std::string sid = CreateSession(server, "collaborative_edit");
+    WsTestClient a;
+    Join(a, server, sid);
+    const auto cube = CreateCube(a, sid, 21, {});
+    const std::string path = cube.parent_path() + "/" + cube.prim_name();
+    // Drain the create's Ack so the next Ack read is the edit's.
+    std::vector<idtxcore::BaseMessage> ignored;
+    REQUIRE(WaitForAck(a, 21, ignored).has_value());
+
+    SUBCASE("size alone: the extent is recomputed and broadcast")
+    {
+        a.SendBinary(idtx::tests::BuildSetPrimAttributesRequest(
+            sid, path, {idtx::tests::MakeDoubleAttr("size", "double", {8.0})}, 22));
+        std::vector<idtxcore::BaseMessage> received;
+        const auto ack = WaitForAttributesAck(a, 22, received);
+        REQUIRE(ack.has_value());
+        CHECK(ack->set_prim_attributes_ack().failed_size() == 0);
+        std::optional<idtxcore::SetPrimAttributesBroadcast> live;
+        for (const auto& m : received)
+            if (m.message_case() == idtxcore::BaseMessage::kSetPrimAttributesBroadcast)
+                live = m.set_prim_attributes_broadcast();
+        REQUIRE(live.has_value());
+        const std::vector<idtxcore::PrimAttribute> live_attrs(live->attributes().begin(),
+                                                              live->attributes().end());
+        const auto* extent = FindAttribute(live_attrs, "extent");
+        REQUIRE(extent != nullptr);
+        CHECK(extent->value().doubles(0) == doctest::Approx(-4.0));
+        CHECK(extent->value().doubles(5) == doctest::Approx(4.0));
+
+        const JoinSnapshot snapshot = ReadJoinSnapshot(server, sid);
+        REQUIRE(snapshot.complete);
+        REQUIRE(snapshot.attributes.count(path) == 1);
+        CheckLiveMatchesSnapshot(live_attrs, snapshot.attributes.at(path));
+        CHECK(snapshot.creates.at(cube.prim_name()).size() == doctest::Approx(8.0));
+    }
+
+    SUBCASE("size with an explicit extent: the extent is kept")
+    {
+        a.SendBinary(idtx::tests::BuildSetPrimAttributesRequest(
+            sid, path,
+            {idtx::tests::MakeDoubleAttr("size", "double", {8.0}),
+             idtx::tests::MakeDoubleAttr("extent", "float3", {-1, -1, -1, 1, 1, 1}, /*is_array=*/true)},
+            23));
+        std::vector<idtxcore::BaseMessage> received;
+        REQUIRE(WaitForAttributesAck(a, 23, received).has_value());
+        std::optional<idtxcore::SetPrimAttributesBroadcast> live;
+        for (const auto& m : received)
+            if (m.message_case() == idtxcore::BaseMessage::kSetPrimAttributesBroadcast)
+                live = m.set_prim_attributes_broadcast();
+        REQUIRE(live.has_value());
+        REQUIRE(live->attributes_size() == 2); // no second, computed extent
+        CHECK(live->attributes(1).value().doubles(5) == doctest::Approx(1.0));
+
+        const JoinSnapshot snapshot = ReadJoinSnapshot(server, sid);
+        REQUIRE(snapshot.complete);
+        const auto* stored = FindAttribute(snapshot.attributes.at(path), "extent");
+        REQUIRE(stored != nullptr);
+        CHECK(stored->value().doubles(5) == doctest::Approx(1.0));
+    }
 }
 
 TEST_CASE("queue: commit writes every acknowledged update to the file")

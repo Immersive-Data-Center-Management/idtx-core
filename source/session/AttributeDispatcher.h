@@ -24,6 +24,7 @@
 #include <pxr/base/vt/value.h>
 #include <pxr/usd/sdf/attributeSpec.h>
 #include <pxr/usd/sdf/valueTypeName.h>
+#include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/stage.h>
 
 #include <idtx/utils/Logger.h>
@@ -123,6 +124,24 @@ public:
     static bool ReadAuthoredAttribute(const pxr::SdfAttributeSpecHandle& attr,
                                       const AttributeAssetContext& assets,
                                       idtxcore::PrimAttribute& out);
+
+    /// Whether authoring @p name changes a built-in gprim's bounds: its
+    /// dimensions (size, radius, height, width, length) or its axis.
+    static bool AffectsExtent(const std::string& name) noexcept;
+
+    /**
+     * @brief Author @p prim's extent computed from its current attribute values
+     *        (UsdGeomBoundable extent plugins), on the stage's edit target.
+     *
+     * Keeps the stored bounds in step with the dimensions after a create or a
+     * dimension edit. @p out is filled as an authored result, with the wire
+     * value for the broadcast.
+     * @return false when the prim is not boundable, has no extent plugin, or
+     *         authoring/encoding fails.
+     */
+    static bool AuthorComputedExtent(const pxr::UsdPrim& prim,
+                                     const AttributeAssetContext& assets,
+                                     AttributeResult& out);
 };
 
 } // namespace session

@@ -22,6 +22,8 @@
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/primDefinition.h>
 #include <pxr/usd/usd/relationship.h>
+#include <pxr/usd/usdGeom/boundable.h>
+#include <pxr/usd/usdGeom/tokens.h>
 
 #include "ProtoVtCodec.h"
 #include "ReferencePathResolver.h"
@@ -536,6 +538,38 @@ bool AttributeDispatcher::ReadAuthoredAttribute(const pxr::SdfAttributeSpecHandl
     out.set_name(attr->GetName());
     out.set_type_name(type.GetScalarType().GetAsToken().GetString());
     return ProtoVtCodec::EncodeValue(type, value, *out.mutable_value());
+}
+
+bool AttributeDispatcher::AffectsExtent(const std::string& name) noexcept
+{
+    return name == "size" || name == "radius" || name == "height" || name == "width" || name == "length" ||
+           name == "axis";
+}
+
+bool AttributeDispatcher::AuthorComputedExtent(const pxr::UsdPrim& prim,
+                                               const AttributeAssetContext& assets,
+                                               AttributeResult& out)
+{
+    const pxr::UsdGeomBoundable boundable(prim);
+    if (!boundable) return false;
+    pxr::VtVec3fArray extent;
+    if (!pxr::UsdGeomBoundable::ComputeExtentFromPlugins(boundable, pxr::UsdTimeCode::Default(), &extent))
+        return false;
+    if (!boundable.CreateExtentAttr().Set(extent)) return false;
+
+    // Report what was stored, encoded from the spec like the join snapshot does.
+    const pxr::UsdEditTarget& target = prim.GetStage()->GetEditTarget();
+    const pxr::SdfLayerHandle layer = target.GetLayer();
+    const pxr::SdfAttributeSpecHandle spec =
+        layer ? layer->GetAttributeAtPath(
+                    target.MapToSpecPath(prim.GetPath()).AppendProperty(pxr::UsdGeomTokens->extent))
+              : pxr::SdfAttributeSpecHandle();
+    if (!spec || !ReadAuthoredAttribute(spec, assets, out.wire)) return false;
+    out.name = pxr::UsdGeomTokens->extent.GetString();
+    out.ok = true;
+    out.type = pxr::SdfValueTypeNames->Float3Array;
+    out.value = pxr::VtValue(extent);
+    return true;
 }
 
 } // namespace session

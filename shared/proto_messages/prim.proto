@@ -51,7 +51,8 @@ message CreatePrimRequest {
   // Optional attributes authored on the new prim together with its creation,
   // e.g. the dimensions or colour of a built-in prim, or the attributes of a
   // prim being duplicated. Same rules as SetPrimAttributesRequest (no xformOp:*;
-  // use the transform above). They override the defaults the server authors.
+  // use the transform above). They override the defaults the server authors;
+  // unless they set "extent", the server computes it from the final dimensions.
   // The creation is atomic: if any attribute cannot be authored, nothing is
   // created and the Ack reports "invalid_attribute".
   repeated PrimAttribute attributes = 8;
@@ -90,8 +91,9 @@ message CreatePrimBroadcast {
     SeparateTransform seperate = 12;
     Matrix4dTransform matrix = 13;
   }
-  // The request's attributes, as authored. In the join snapshot they arrive as
-  // a SetPrimAttributesBroadcast after the creation instead.
+  // The request's attributes as authored, followed by the extent the server
+  // computed (built-in prims, unless the request set it). In the join snapshot
+  // they arrive as a SetPrimAttributesBroadcast after the creation instead.
   repeated PrimAttribute attributes = 14;
 }
 

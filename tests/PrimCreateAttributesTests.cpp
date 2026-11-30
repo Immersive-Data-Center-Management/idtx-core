@@ -27,6 +27,7 @@
 
 #include <idtx/proto/prim.pb.h>
 
+#include "session/AttributeDispatcher.h"
 #include "session/PrimDispatcher.h"
 #include "support/ProtoHelpers.h"
 
@@ -149,11 +150,78 @@ TEST_CASE("Create authors the request's attributes, which override the defaults"
     REQUIRE(pxr::UsdGeomCube(cube).GetExtentAttr().Get(&extent));
     CHECK(extent[1][0] == doctest::Approx(1.5f));
 
-    // Both attributes are reported for the broadcast, in request order.
-    REQUIRE(out.attributes.size() == 2);
+    // Both attributes are reported for the broadcast, in request order, then
+    // the computed extent.
+    REQUIRE(out.attributes.size() == 3);
     CHECK(out.attributes[0].name() == "size");
     CHECK(out.attributes[1].name() == "primvars:displayColor");
+    CHECK(out.attributes[2].name() == "extent");
     CHECK(out.attribute_failures.empty());
+}
+
+TEST_CASE("Create reports the computed extent for the broadcast")
+{
+    const auto stage = MakeStage(1.0);
+    CreatedPrim out;
+    CreateOk(stage, Request(idtxcore::PRIM_TYPE_CUBE), out);
+    REQUIRE(out.attributes.size() == 1);
+    const auto& extent = out.attributes[0];
+    CHECK(extent.name() == "extent");
+    CHECK(extent.type_name() == "float3");
+    CHECK(extent.value().is_array());
+    REQUIRE(extent.value().doubles_size() == 6);
+    CHECK(extent.value().doubles(0) == doctest::Approx(-0.5));
+    CHECK(extent.value().doubles(5) == doctest::Approx(0.5));
+}
+
+TEST_CASE("Create keeps an extent the request sets")
+{
+    const auto stage = MakeStage(1.0);
+    auto req = Request(idtxcore::PRIM_TYPE_CUBE);
+    *req.add_attributes() = idtx::tests::MakeDoubleAttr("size", "double", {3.0});
+    *req.add_attributes() =
+        idtx::tests::MakeDoubleAttr("extent", "float3", {-10, -10, -10, 10, 10, 10}, /*is_array=*/true);
+
+    CreatedPrim out;
+    const auto cube = CreateOk(stage, req, out);
+    pxr::VtVec3fArray extent;
+    REQUIRE(pxr::UsdGeomCube(cube).GetExtentAttr().Get(&extent));
+    REQUIRE(extent.size() == 2);
+    CHECK(extent[0][0] == doctest::Approx(-10.0f));
+    CHECK(extent[1][2] == doctest::Approx(10.0f));
+
+    // Reported as requested, and only once.
+    REQUIRE(out.attributes.size() == 2);
+    CHECK(out.attributes[1].name() == "extent");
+    CHECK(out.attributes[1].value().doubles(5) == doctest::Approx(10.0));
+}
+
+TEST_CASE("AuthorComputedExtent follows a dimension change")
+{
+    const auto stage = MakeStage(1.0);
+    CreatedPrim created;
+    const auto cube = CreateOk(stage, Request(idtxcore::PRIM_TYPE_CUBE), created);
+    pxr::UsdGeomCube(cube).GetSizeAttr().Set(8.0);
+
+    idtx::session::AttributeDispatcher::AttributeResult result;
+    REQUIRE(idtx::session::AttributeDispatcher::AuthorComputedExtent(cube, {}, result));
+    CHECK(result.ok);
+    CHECK(result.wire.name() == "extent");
+    CHECK(result.wire.value().doubles(5) == doctest::Approx(4.0));
+    pxr::VtVec3fArray extent;
+    REQUIRE(pxr::UsdGeomCube(cube).GetExtentAttr().Get(&extent));
+    CHECK(extent[1][0] == doctest::Approx(4.0f));
+
+    // Not boundable: nothing authored, nothing reported.
+    CreatedPrim xform_out;
+    const auto xform = CreateOk(stage, Request(idtxcore::PRIM_TYPE_XFORM), xform_out);
+    idtx::session::AttributeDispatcher::AttributeResult none;
+    CHECK_FALSE(idtx::session::AttributeDispatcher::AuthorComputedExtent(xform, {}, none));
+    CHECK(xform_out.attributes.empty());
+
+    CHECK(idtx::session::AttributeDispatcher::AffectsExtent("size"));
+    CHECK(idtx::session::AttributeDispatcher::AffectsExtent("axis"));
+    CHECK_FALSE(idtx::session::AttributeDispatcher::AffectsExtent("primvars:displayColor"));
 }
 
 TEST_CASE("Create with an attribute it cannot author creates nothing")

@@ -315,6 +315,26 @@ AttributeAssetContext BuildAssetContext(const Session& session, const std::strin
     return ctx;
 }
 
+// An edit of a gprim's dimensions or axis also re-authors its extent, unless
+// the request sets the extent itself, so the stored bounds follow the shape.
+// The extent joins the authored subset, and so the broadcast.
+void AppendComputedExtent(const pxr::UsdStageRefPtr& stage,
+                          const idtxcore::SetPrimAttributesRequest& req,
+                          const AttributeAssetContext& assets,
+                          AttributeDispatcher::AuthoringResult& result)
+{
+    bool dimensions = false;
+    for (const auto& r : result.attributes)
+        dimensions = dimensions || (r.ok && AttributeDispatcher::AffectsExtent(r.name));
+    if (!dimensions) return;
+    for (const auto& a : req.attributes())
+        if (a.name() == "extent") return;
+    AttributeDispatcher::AttributeResult extent;
+    if (AttributeDispatcher::AuthorComputedExtent(
+            stage->GetPrimAtPath(pxr::SdfPath(req.prim_path())), assets, extent))
+        result.attributes.push_back(std::move(extent));
+}
+
 // Build a serialized BaseMessage(set_prim_attributes_broadcast) from the
 // pre-encoded wire values of the successfully authored attributes, preserving
 // role and array-ness (no type inference after authoring).
@@ -1606,8 +1626,9 @@ void SessionManager::HandleCommand(Session& session, SetPrimAttributesCommand& c
         ctx.origin             = command.origin;
         ctx.setting_attributes = true;
         const AuthoringScope scope(ctx);
-        result = AttributeDispatcher::Author(
-            session.stage, req, BuildAssetContext(session, m_locator_.GetRoot()));
+        const AttributeAssetContext assets = BuildAssetContext(session, m_locator_.GetRoot());
+        result = AttributeDispatcher::Author(session.stage, req, assets);
+        if (result.authored_any) AppendComputedExtent(session.stage, req, assets, result);
     }
     catch (const std::exception& e)
     {

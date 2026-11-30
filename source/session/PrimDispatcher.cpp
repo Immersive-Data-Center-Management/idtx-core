@@ -2,6 +2,7 @@
 
 #include "AttributeDispatcher.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -30,7 +31,6 @@
 #include <pxr/usd/usd/editTarget.h>
 #include <pxr/usd/usd/references.h>
 #include <pxr/usd/usd/schemaRegistry.h>
-#include <pxr/usd/usdGeom/boundable.h>
 #include <pxr/usd/usdGeom/capsule.h>
 #include <pxr/usd/usdGeom/cone.h>
 #include <pxr/usd/usdGeom/cube.h>
@@ -186,17 +186,6 @@ void AuthorUnitDimensions(const pxr::UsdPrim& prim, idtxcore::PrimType type)
         default:
             break;
     }
-}
-
-// Author the extent matching the prim's current dimensions, so bounds queries
-// agree with the authored size. No-op for prims that are not boundable.
-void AuthorExtent(const pxr::UsdPrim& prim)
-{
-    const pxr::UsdGeomBoundable boundable(prim);
-    if (!boundable) return;
-    pxr::VtVec3fArray extent;
-    if (pxr::UsdGeomBoundable::ComputeExtentFromPlugins(boundable, pxr::UsdTimeCode::Default(), &extent))
-        boundable.CreateExtentAttr().Set(extent);
 }
 
 bool AuthorPrim(const pxr::UsdStageRefPtr& stage,
@@ -580,14 +569,14 @@ PrimDispatcher::CreatePrimStatus PrimDispatcher::Create(const pxr::UsdStageRefPt
         // The request's attributes, authored after the defaults so they override
         // them. All or nothing: a create whose attributes cannot all be authored
         // is removed again and rejected.
+        const AttributeAssetContext assets{
+            std::filesystem::path(stage->GetRootLayer()->GetRealPath()).parent_path(),
+            std::filesystem::path(uploads_root)};
         if (req.attributes_size() > 0)
         {
             idtxcore::SetPrimAttributesRequest attributes;
             attributes.set_prim_path(out.prim_path);
             *attributes.mutable_attributes() = req.attributes();
-            const AttributeAssetContext assets{
-                std::filesystem::path(stage->GetRootLayer()->GetRealPath()).parent_path(),
-                std::filesystem::path(uploads_root)};
             const AttributeDispatcher::AuthoringResult authored =
                 AttributeDispatcher::Author(stage, attributes, assets);
             for (const auto& result : authored.attributes)
@@ -612,8 +601,16 @@ PrimDispatcher::CreatePrimStatus PrimDispatcher::Create(const pxr::UsdStageRefPt
 
         if (!is_reference)
         {
-            // Bounds follow the final dimensions; report the authored values.
-            AuthorExtent(stage->GetPrimAtPath(child));
+            // Bounds follow the final dimensions unless the request sets the
+            // extent itself. The computed extent is reported with the request's
+            // attributes, so the broadcast carries what is stored.
+            const bool explicit_extent =
+                std::any_of(req.attributes().begin(), req.attributes().end(),
+                            [](const idtxcore::PrimAttribute& a) { return a.name() == "extent"; });
+            AttributeDispatcher::AttributeResult extent;
+            if (!explicit_extent &&
+                AttributeDispatcher::AuthorComputedExtent(stage->GetPrimAtPath(child), assets, extent))
+                out.attributes.push_back(extent.wire);
             ReadAttributes(stage->GetPrimAtPath(child), type, out);
         }
 
