@@ -24,7 +24,7 @@ namespace thumbnails
 
 class ThumbnailGenerator
 {
-public:
+  public:
     virtual ~ThumbnailGenerator() = default;
 
     /**
@@ -40,8 +40,7 @@ public:
      *                   message suitable for logging and for the HTTP response.
      * @return @c true iff the image was written successfully.
      */
-    virtual bool Generate(const std::filesystem::path& usd_file,
-                          const std::filesystem::path& out_path,
+    virtual bool Generate(const std::filesystem::path& usd_file, const std::filesystem::path& out_path,
                           std::string& out_error) = 0;
 
     /**

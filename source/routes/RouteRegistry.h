@@ -29,10 +29,9 @@
  * @tparam CrowApp  The concrete Crow @c App instantiation (with its
  *                  middleware list) used by the server.
  */
-template<typename CrowApp> 
-class RouteRegistry
+template <typename CrowApp> class RouteRegistry
 {
-public:
+  public:
     /**
      * @brief Construct the registry by binding one @c *Routes helper per
      *        feature to the corresponding controller from @p applicationContext.
@@ -44,15 +43,16 @@ public:
      * @param applicationContext  The composition root providing controllers.
      */
     RouteRegistry(CrowApp& crowApp, ApplicationContext& applicationContext)
-        : m_crowApp_(crowApp)
-        , m_applicationContext_(applicationContext)
-        , m_healthRoutes_(crowApp, applicationContext.healthController)
-        , m_authRoutes_(crowApp, applicationContext.authController)
-        , m_fileRoutes_(crowApp, applicationContext.fileServingController)
-        , m_sessionRoutes_(crowApp, applicationContext.sessionController)
-        , m_webSocketRoutes_(crowApp, applicationContext.webSocketController)
-    {}
-    
+        : m_crowApp_(crowApp),
+          m_applicationContext_(applicationContext),
+          m_healthRoutes_(crowApp, applicationContext.healthController),
+          m_authRoutes_(crowApp, applicationContext.authController),
+          m_fileRoutes_(crowApp, applicationContext.fileServingController),
+          m_sessionRoutes_(crowApp, applicationContext.sessionController),
+          m_webSocketRoutes_(crowApp, applicationContext.webSocketController)
+    {
+    }
+
     /**
      * @brief Register every HTTP and websocket route with the Crow app.
      *
@@ -68,11 +68,11 @@ public:
         m_sessionRoutes_.RegisterRoutes();
         m_webSocketRoutes_.RegisterRoutes();
     }
-    
-private:
+
+  private:
     CrowApp& m_crowApp_;
     ApplicationContext& m_applicationContext_;
-    
+
     HealthRoutes<CrowApp> m_healthRoutes_;
     AuthRoutes<CrowApp> m_authRoutes_;
     FileServingRoutes<CrowApp> m_fileRoutes_;

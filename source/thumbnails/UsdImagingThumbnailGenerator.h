@@ -45,20 +45,23 @@ class UsdImagingThumbnailGenerator final : public ThumbnailGenerator
 {
     IDTX_LOG_CATEGORY("UsdImagingThumbnailGenerator")
 
-public:
+  public:
     explicit UsdImagingThumbnailGenerator(std::uint32_t size = 256) noexcept
-        : m_size_(size == 0 ? 256u : size)
-        , m_fallback_(m_size_)
-    {}
+        : m_size_(size == 0 ? 256u : size),
+          m_fallback_(m_size_)
+    {
+    }
 
-    bool Generate(const std::filesystem::path& usd_file,
-                  const std::filesystem::path& out_path,
+    bool Generate(const std::filesystem::path& usd_file, const std::filesystem::path& out_path,
                   std::string& out_error) override;
 
-    const char* Extension() const noexcept override { return ".png"; }
+    const char* Extension() const noexcept override
+    {
+        return ".png";
+    }
 
-private:
-    std::uint32_t                 m_size_;
+  private:
+    std::uint32_t m_size_;
     PlaceholderThumbnailGenerator m_fallback_;
 };
 

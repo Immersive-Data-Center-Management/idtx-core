@@ -12,6 +12,13 @@ message Handshake {
   string session_layer = 2;
   string usd_path = 3;
   string usd_uri = 4;
+  // Additive embedded profile metadata; absent for legacy clients.
+  string mode = 5;
+  string profile = 6;
+  string membership_id = 7;
+  string epoch = 8;
+  string base_revision = 9;
+  repeated string features = 10;
 }
 
 // Terminal marker of a snapshot: the server sends one TransformBroadcast per
@@ -21,6 +28,9 @@ message Handshake {
 // and when it asks for one with SnapshotRequest; BaseMessage.request_id of
 // the SnapshotComplete then echoes the request's, and is 0 after a join.
 message SnapshotComplete {
+  string epoch = 1;
+  string base_revision = 2;
+  uint64 durable_seq = 3;
 }
 
 // Client -> server: send me a snapshot of the session's current state now,
@@ -29,6 +39,13 @@ message SnapshotComplete {
 // snapshot is taken in the session's command order, like any command; a
 // request the session cannot accept is answered with a not-ok Ack instead.
 message SnapshotRequest {
+}
+
+// Historical evidence, not new scene deltas. The outer server_seq is current;
+// enclosed frames retain their applied sequence. Do not reapply to the scene.
+message MutationReceipt {
+  repeated bytes canonical_frames = 1;
+  string status = 2;
 }
 
 // A file the session's stage uses (its root file, or one of its sublayers,
@@ -90,7 +107,11 @@ message BaseMessage {
     SetPrimAttributesRequest   set_prim_attributes           = 16;
     SetPrimAttributesBroadcast set_prim_attributes_broadcast = 17;
     SetPrimAttributesAck       set_prim_attributes_ack       = 18;
+    MutationReceipt mutation_receipt = 21;
   }
   uint64 request_id = 8;
   uint64 server_seq = 9;
+  // Server-assigned membership identity, never trusted on client input.
+  string origin_membership_id = 19;
+  string epoch = 20;
 }

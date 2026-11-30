@@ -10,14 +10,14 @@
 
 #include "controller/AuthController.h"
 
-template<typename CrowApp>
-class AuthRoutes
+template <typename CrowApp> class AuthRoutes
 {
-public:
+  public:
     AuthRoutes(CrowApp& app, std::shared_ptr<AuthController> authController)
-        : m_app_(app)
-        , m_authController_(std::move(authController))
-    {}
+        : m_app_(app),
+          m_authController_(std::move(authController))
+    {
+    }
 
     ~AuthRoutes() = default;
 
@@ -25,14 +25,12 @@ public:
     {
         // Issue an access token using the OAuth2 Resource Owner Password
         // Credentials flow against the configured IdP.
-        CROW_ROUTE(m_app_, "/api/v1/auth/login")
-            .methods(crow::HTTPMethod::Post)
-            ([this](const crow::request& req) {
-                return m_authController_->Login(req);
-            });
+        CROW_ROUTE(m_app_, "/api/v1/auth/login").methods(crow::HTTPMethod::Post)([this](const crow::request& req) {
+            return m_authController_->Login(req);
+        });
     }
 
-private:
+  private:
     CrowApp& m_app_;
     std::shared_ptr<AuthController> m_authController_;
 };

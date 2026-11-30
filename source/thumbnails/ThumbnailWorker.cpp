@@ -26,13 +26,12 @@ ThumbnailWorker::~ThumbnailWorker()
     if (m_thread_.joinable()) m_thread_.join();
 }
 
-void ThumbnailWorker::Submit(std::filesystem::path usd_file,
-                             std::filesystem::path out_path)
+void ThumbnailWorker::Submit(std::filesystem::path usd_file, std::filesystem::path out_path)
 {
     {
         std::lock_guard<std::mutex> lock(m_mutex_);
         if (m_stop_) return;
-        m_queue_.push_back(Job{ std::move(usd_file), std::move(out_path) });
+        m_queue_.push_back(Job{std::move(usd_file), std::move(out_path)});
     }
     m_cv_.notify_one();
 }
@@ -66,28 +65,20 @@ void ThumbnailWorker::Run()
             std::shared_lock layers(idtx::concurrency::SharedLayers());
             if (!m_generator_->Generate(job.usd_file, job.out_path, err))
             {
-                IDTX_LOG(IDTX_ERROR,
-                         "Thumbnail generation failed for '{}': {}",
-                         job.usd_file.string(), err);
+                IDTX_LOG(IDTX_ERROR, "Thumbnail generation failed for '{}': {}", job.usd_file.string(), err);
             }
             else
             {
-                IDTX_LOG(IDTX_INFO,
-                         "Thumbnail generated: {}",
-                         job.out_path.string());
+                IDTX_LOG(IDTX_INFO, "Thumbnail generated: {}", job.out_path.string());
             }
         }
         catch (const std::exception& e)
         {
-            IDTX_LOG(IDTX_ERROR,
-                     "Thumbnail generator threw for '{}': {}",
-                     job.usd_file.string(), e.what());
+            IDTX_LOG(IDTX_ERROR, "Thumbnail generator threw for '{}': {}", job.usd_file.string(), e.what());
         }
         catch (...)
         {
-            IDTX_LOG(IDTX_ERROR,
-                     "Thumbnail generator threw unknown exception for '{}'",
-                     job.usd_file.string());
+            IDTX_LOG(IDTX_ERROR, "Thumbnail generator threw unknown exception for '{}'", job.usd_file.string());
         }
     }
 }

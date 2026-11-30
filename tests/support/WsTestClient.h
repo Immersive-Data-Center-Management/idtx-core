@@ -36,7 +36,8 @@ public:
     /// @param target the path+query, e.g. "/ws?sid=<uuid>"
     ConnectResult Connect(const std::string& host,
                           std::uint16_t port,
-                          const std::string& target);
+                          const std::string& target,
+                          const std::string& bearer_token = {});
 
     /// Send a binary frame. Throws on I/O errors.
     void SendBinary(const std::string& payload);

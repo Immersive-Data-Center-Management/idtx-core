@@ -5,40 +5,42 @@
 #include "utils/Environment.h"
 #include "utils/SecurityAuditLog.h"
 
-namespace 
+namespace
 {
-    //Checks if a character is a white space
-    bool is_space(unsigned char c)
-    {
-        return std::isspace(c) != 0; //ASCII whitespace
-    }
-
-    //Removes white spaces from the beginning and end of a string
-    std::string_view trim_space(std::string_view env)
-    {
-        size_t start_index = 0, end_index = env.size();
-        while (start_index < end_index && is_space(static_cast<unsigned char>(env[start_index]))) ++start_index;
-        while (end_index > start_index && is_space(static_cast<unsigned char>(env[end_index - 1]))) --end_index;
-        return env.substr(start_index, end_index - start_index);
-    }
-
-
-    //Splits a single comma separated string into a vector of strings
-    std::vector<std::string> split_env(std::string_view env)
-    {
-        std::vector<std::string> split_result;
-        size_t start_index = 0;
-        while (start_index < env.size())
-        {
-            size_t comma_index = env.find(',', start_index);
-            std::string_view token = env.substr(start_index, (comma_index == std::string_view::npos ? env.size() : comma_index) - start_index);
-            std::string_view token_trimmed = trim_space(token);
-            if (!token_trimmed.empty()) split_result.emplace_back(token_trimmed);
-            start_index = (comma_index == std::string_view::npos) ? env.size() : comma_index + 1;
-        }
-        return split_result;
-    }
+// Checks if a character is a white space
+bool is_space(unsigned char c)
+{
+    return std::isspace(c) != 0; // ASCII whitespace
 }
+
+// Removes white spaces from the beginning and end of a string
+std::string_view trim_space(std::string_view env)
+{
+    size_t start_index = 0, end_index = env.size();
+    while (start_index < end_index && is_space(static_cast<unsigned char>(env[start_index])))
+        ++start_index;
+    while (end_index > start_index && is_space(static_cast<unsigned char>(env[end_index - 1])))
+        --end_index;
+    return env.substr(start_index, end_index - start_index);
+}
+
+// Splits a single comma separated string into a vector of strings
+std::vector<std::string> split_env(std::string_view env)
+{
+    std::vector<std::string> split_result;
+    size_t start_index = 0;
+    while (start_index < env.size())
+    {
+        size_t comma_index = env.find(',', start_index);
+        std::string_view token =
+            env.substr(start_index, (comma_index == std::string_view::npos ? env.size() : comma_index) - start_index);
+        std::string_view token_trimmed = trim_space(token);
+        if (!token_trimmed.empty()) split_result.emplace_back(token_trimmed);
+        start_index = (comma_index == std::string_view::npos) ? env.size() : comma_index + 1;
+    }
+    return split_result;
+}
+} // namespace
 
 idtx::middleware::OidcConfiguration idtx::middleware::OidcConfiguration::create(const std::string& wellknownVar,
                                                                                 const std::string& audiencesVar)
@@ -49,10 +51,8 @@ idtx::middleware::OidcConfiguration idtx::middleware::OidcConfiguration::create(
 
     if (!oidcData.enabled)
     {
-        idtx::security::SecurityAuditLog::Record({
-            .event = idtx::security::AuditEvent::AuthenticationDisabled,
-            .detail = "IDTX_INSECURE_DISABLE_AUTH is enabled"
-        });
+        idtx::security::SecurityAuditLog::Record({.event = idtx::security::AuditEvent::AuthenticationDisabled,
+                                                  .detail = "IDTX_INSECURE_DISABLE_AUTH is enabled"});
     }
 
     if (oidcData.enabled)

@@ -5,19 +5,17 @@
 namespace idtx::session
 {
 
-UpdateBaseStatus SessionVersions::CheckUpdate(const ConnectionId  sender,
-                                              const std::string&  prim_path,
+UpdateBaseStatus SessionVersions::CheckUpdate(const ConnectionId sender, const std::string& prim_path,
                                               const std::uint64_t base) const
 {
     std::lock_guard lock(mutex_);
 
-    std::uint64_t max_sent   = 0;
+    std::uint64_t max_sent = 0;
     std::uint64_t correction = 0;
     if (const auto conn = connections_.find(sender); conn != connections_.end())
     {
         max_sent = conn->second.max_sent_seq;
-        if (const auto corr = conn->second.correction_seq.find(prim_path);
-            corr != conn->second.correction_seq.end())
+        if (const auto corr = conn->second.correction_seq.find(prim_path); corr != conn->second.correction_seq.end())
         {
             correction = corr->second;
         }
@@ -30,19 +28,14 @@ UpdateBaseStatus SessionVersions::CheckUpdate(const ConnectionId  sender,
     std::uint64_t latest_foreign = 0;
     if (const auto prim = prims_.find(prim_path); prim != prims_.end())
     {
-        latest_foreign = prim->second.last_writer == sender
-            ? prim->second.foreign_before_run
-            : prim->second.last_change_seq;
+        latest_foreign =
+            prim->second.last_writer == sender ? prim->second.foreign_before_run : prim->second.last_change_seq;
     }
 
-    return base < std::max(latest_foreign, correction)
-        ? UpdateBaseStatus::Stale
-        : UpdateBaseStatus::Current;
+    return base < std::max(latest_foreign, correction) ? UpdateBaseStatus::Stale : UpdateBaseStatus::Current;
 }
 
-void SessionVersions::RecordChange(const std::string& prim_path,
-                                   const std::uint64_t seq,
-                                   const ConnectionId  writer)
+void SessionVersions::RecordChange(const std::string& prim_path, const std::uint64_t seq, const ConnectionId writer)
 {
     std::lock_guard lock(mutex_);
 
@@ -52,7 +45,7 @@ void SessionVersions::RecordChange(const std::string& prim_path,
     if (writer == 0 || prim.last_writer != writer)
     {
         prim.foreign_before_run = prim.last_change_seq;
-        prim.last_writer        = writer;
+        prim.last_writer = writer;
     }
     prim.last_change_seq = seq;
 }
@@ -65,8 +58,7 @@ void SessionVersions::RecordSent(const ConnectionId connection, const std::uint6
     max_sent = std::max(max_sent, seq);
 }
 
-void SessionVersions::RecordCorrection(const ConnectionId  connection,
-                                       const std::string&  prim_path,
+void SessionVersions::RecordCorrection(const ConnectionId connection, const std::string& prim_path,
                                        const std::uint64_t seq)
 {
     std::lock_guard lock(mutex_);

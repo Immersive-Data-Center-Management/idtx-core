@@ -27,10 +27,7 @@ static std::string get_current_timestamp()
 crow::response HealthController::GetHealth(const crow::request& req)
 {
     // Basic status
-    json response = {
-        {"status", "ok"},
-        {"timestamp", get_current_timestamp()}
-    };
-    
+    json response = {{"status", "ok"}, {"timestamp", get_current_timestamp()}};
+
     return crow::response(200, response.dump());
 }

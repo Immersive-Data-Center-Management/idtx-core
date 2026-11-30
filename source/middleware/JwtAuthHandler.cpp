@@ -10,8 +10,9 @@
 using namespace idtx::middleware;
 using json = nlohmann::json;
 
-struct KeyEntry {
-    //RSA public key PEM derived from JWK (n,e)
+struct KeyEntry
+{
+    // RSA public key PEM derived from JWK (n,e)
     std::string pem;
     std::string kid;
     std::string kty;
@@ -19,17 +20,18 @@ struct KeyEntry {
     std::string alg;
 };
 
-class idtx::middleware::JwksCache {
+class idtx::middleware::JwksCache
+{
     IDTX_LOG_CATEGORY("JwksCache")
-    
-public:
+
+  public:
     /**
      * @brief Parses a JWKS (json Web Key Set) from the given json string and updates the
      * internal cache with all valid RSA signature keys. The method extracts keys with
      * "kty" = "RSA" and "use" = "sig".
      * It requires a non‑empty "kid" and converts the RSA components ("n" and "e") into a PEM encoded public key.
      * Invalid or unsupported keys are silently skipped.
-     * 
+     *
      * @param jwks_json A UTF-8 string containing a JWKS document. Expected shape:
      * @code{.json}
      * {
@@ -57,7 +59,7 @@ public:
             CROW_LOG_ERROR << "Invalid jwks: missing 'keys' array";
         }
 
-        for (const auto& publicKey : publicKeys["keys"])
+        for (const auto& publicKey: publicKeys["keys"])
         {
             const auto kty = publicKey.value("kty", "");
             const auto use = publicKey.value("use", "sig");
@@ -89,33 +91,33 @@ public:
     /**
      * @brief Retrieves a cached key entry by its key ID (kid).
      *
-     * Searches for the given kid in the key cache. 
+     * Searches for the given kid in the key cache.
      * If a matching entry exists, the method returns the associated KeyEntry otherwise it returns std::nullopt.
-     * 
+     *
      * @param kid The key ID used to look up a cached KeyEntry.
      * @return std::optional<KeyEntry> The matching key entry if found, or
      *         std::nullopt if no entry with the given kid exists.
      */
     std::optional<KeyEntry> getKeyEntry(const std::string& kid) const
     {
-        std::shared_lock<std::shared_mutex>  lk(mutex_);
+        std::shared_lock<std::shared_mutex> lk(mutex_);
         auto keyEntry = kid_to_keyEntry.find(kid);
         if (keyEntry == kid_to_keyEntry.end())
         {
             return std::nullopt;
         }
-    
+
         IDTX_LOG(IDTX_INFO, "Retrieving kid {}", kid);
         return keyEntry->second;
     }
 
-private:
+  private:
     mutable std::shared_mutex mutex_;
     std::unordered_map<std::string, KeyEntry> kid_to_keyEntry;
 };
 
 void JwtAuthHandler::configure(const OidcConfiguration& oidcConfig, std::unordered_set<std::string> allowedAlgs,
-    std::chrono::seconds leeway)
+                               std::chrono::seconds leeway)
 {
     well_known_url = oidcConfig.wellKnownUrl;
     audiences_ = oidcConfig.audiences;
@@ -127,12 +129,12 @@ void JwtAuthHandler::configure(const OidcConfiguration& oidcConfig, std::unorder
     {
         return;
     }
-    
+
     cache_ = std::make_unique<JwksCache>();
-        
+
     try
     {
-        //Retrieve issuer and jwks_uri
+        // Retrieve issuer and jwks_uri
         auto response = http::HttpClient::get(well_known_url);
         if (!response.ok)
         {
@@ -158,13 +160,13 @@ void JwtAuthHandler::before_handle(crow::request& req, crow::response& res, cont
 {
     // Let CORS preflight pass
     if (req.method == crow::HTTPMethod::Options || !is_enabled) return;
-    
+
     // let the health and login endpoints pass without authentication
-    if (req.url == "/api/v1/health" ||
-        req.url == "/api/v1/auth/login") return;
-    
-    auto result = authenticate(req);
-    if (!result.success) {
+    if (req.url == "/api/v1/health" || req.url == "/api/v1/auth/login") return;
+
+    auto result = AuthenticateRequest(req);
+    if (!result.success)
+    {
         ctx.authenticated = false;
         ctx.message = result.message;
         ctx.sub = result.sub;
@@ -176,6 +178,22 @@ void JwtAuthHandler::before_handle(crow::request& req, crow::response& res, cont
     ctx.authenticated = true;
     ctx.message = result.message;
     ctx.sub = result.sub;
+    ctx.expires_at = result.expires_at;
+}
+
+JwtAuthHandler::AuthResult JwtAuthHandler::AuthenticateRequest(const crow::request& req)
+{
+    // Disabled authentication supplies no principal. Legacy development
+    // routes retain their existing bypass; ACL-backed contracts fail closed.
+    if (!is_enabled) return {false, "Authentication disabled", {}, 0};
+    try
+    {
+        return authenticate(req);
+    }
+    catch (const std::exception&)
+    {
+        return {false, "Invalid token claims", {}, 0};
+    }
 }
 
 void JwtAuthHandler::after_handle(crow::request& req, crow::response& res, context& ctx)
@@ -234,14 +252,18 @@ JwtAuthHandler::AuthResult JwtAuthHandler::authenticate(const std::string& token
 
     const auto& d = *decoded;
 
-    //Header: kid & alg (alg must be allowed)
-    const std::string kid = d.has_header_claim("kid")
-                                ? d.get_header_claim("kid").as_string()
-                                : "";
-    const std::string alg = d.has_header_claim("alg")
-                                ? d.get_header_claim("alg").as_string()
-                                : "";
+    // Header: kid & alg (alg must be allowed)
+    const std::string kid = d.has_header_claim("kid") ? d.get_header_claim("kid").as_string() : "";
+    const std::string alg = d.has_header_claim("alg") ? d.get_header_claim("alg").as_string() : "";
+    if (!d.has_payload_claim("sub") || !d.has_payload_claim("exp"))
+        return {false, "Token requires sub and exp claims", {}, 0};
     sub = d.get_payload_claim("sub").as_string();
+    if (sub.empty()) return {false, "Token subject must not be empty", {}, 0};
+    const auto expires_at =
+        std::chrono::duration_cast<std::chrono::seconds>(d.get_expires_at().time_since_epoch()).count();
+    const auto now =
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    if (expires_at <= now) return {false, "Token expired", {}, 0};
 
     if (kid.empty())
     {
@@ -256,19 +278,19 @@ JwtAuthHandler::AuthResult JwtAuthHandler::authenticate(const std::string& token
         return {false, "Disallowed algorithm: " + alg, sub};
     }
 
-    //Attempt verification using cached key (retry once on unknown kid -> refresh jwks)
+    // Attempt verification using cached key (retry once on unknown kid -> refresh jwks)
     std::string err;
     if (!tryVerify(d, alg, kid, err))
     {
-        //Unknown kid or verification error attempt one refresh, then retry only on unknown kid case
+        // Unknown kid or verification error attempt one refresh, then retry only on unknown kid case
         bool was_unknown_kid = (err == "Unknown kid");
         if (was_unknown_kid && refreshJwks() && tryVerify(d, alg, kid, err))
         {
-            return {true, "OK", sub};
+            return {true, "OK", sub, expires_at};
         }
         return {false, err, sub};
     }
-    return {true, "OK", sub};
+    return {true, "OK", sub, expires_at};
 }
 
 bool JwtAuthHandler::refreshJwks()
@@ -299,19 +321,19 @@ bool JwtAuthHandler::refreshJwks()
 }
 
 template <typename Traits>
-bool JwtAuthHandler::tryVerify(const jwt::decoded_jwt<Traits>& decoded, const std::string& alg,
-    const std::string& kid, std::string& out_error)
+bool JwtAuthHandler::tryVerify(const jwt::decoded_jwt<Traits>& decoded, const std::string& alg, const std::string& kid,
+                               std::string& out_error)
 {
-    //Retrievs cached KeyEntry
+    // Retrievs cached KeyEntry
     auto keyOpt = cache_ ? cache_->getKeyEntry(kid) : std::nullopt;
     if (!keyOpt)
     {
-        out_error = "Unknown key id kid";
+        out_error = "Unknown kid";
         return false;
     }
     const auto& key = *keyOpt;
 
-    //Enforce signing usage and RSA type 
+    // Enforce signing usage and RSA type
     if (key.use != "sig")
     {
         out_error = "jwk not for signing";
@@ -323,31 +345,37 @@ bool JwtAuthHandler::tryVerify(const jwt::decoded_jwt<Traits>& decoded, const st
         return false;
     }
 
-    //Creating verifier
+    // Creating verifier
     auto verifier = jwt::verify();
     verifier.leeway(static_cast<size_t>(leeway_.count()));
     if (!issuer_.empty())
     {
         verifier.with_issuer(issuer_);
     }
-    for (const auto& aud : audiences_)
+    for (const auto& aud: audiences_)
     {
         verifier.with_audience(aud);
     }
 
-    //Allow the required algorithm (selected from jwt header and cross check with jwk alg if present)
+    // Allow the required algorithm (selected from jwt header and cross check with jwk alg if present)
     if (!key.alg.empty() && key.alg != alg)
     {
         out_error = "jwk alg mismatch";
         return false;
     }
 
-    if (alg == "RS256") verifier.allow_algorithm(jwt::algorithm::rs256(key.pem, "", "", ""));
-    else if (alg == "RS384") verifier.allow_algorithm(jwt::algorithm::rs384(key.pem, "", "", ""));
-    else if (alg == "RS512") verifier.allow_algorithm(jwt::algorithm::rs512(key.pem, "", "", ""));
-    else if (alg == "PS256") verifier.allow_algorithm(jwt::algorithm::ps256(key.pem, "", "", ""));
-    else if (alg == "PS384") verifier.allow_algorithm(jwt::algorithm::ps384(key.pem, "", "", ""));
-    else if (alg == "PS512") verifier.allow_algorithm(jwt::algorithm::ps512(key.pem, "", "", ""));
+    if (alg == "RS256")
+        verifier.allow_algorithm(jwt::algorithm::rs256(key.pem, "", "", ""));
+    else if (alg == "RS384")
+        verifier.allow_algorithm(jwt::algorithm::rs384(key.pem, "", "", ""));
+    else if (alg == "RS512")
+        verifier.allow_algorithm(jwt::algorithm::rs512(key.pem, "", "", ""));
+    else if (alg == "PS256")
+        verifier.allow_algorithm(jwt::algorithm::ps256(key.pem, "", "", ""));
+    else if (alg == "PS384")
+        verifier.allow_algorithm(jwt::algorithm::ps384(key.pem, "", "", ""));
+    else if (alg == "PS512")
+        verifier.allow_algorithm(jwt::algorithm::ps512(key.pem, "", "", ""));
     else
     {
         out_error = "Unsupported algorithm";
@@ -356,8 +384,8 @@ bool JwtAuthHandler::tryVerify(const jwt::decoded_jwt<Traits>& decoded, const st
 
     try
     {
-        //Verifying :
-        //signature, iss, aud and exp (with leeway)
+        // Verifying :
+        // signature, iss, aud and exp (with leeway)
         verifier.verify(decoded);
         return true;
     }

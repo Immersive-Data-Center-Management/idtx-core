@@ -31,7 +31,7 @@ namespace thumbnails
 
 class MiniPng
 {
-public:
+  public:
     /**
      * @brief Write an 8-bit RGB PNG to @p path.
      *
@@ -42,10 +42,8 @@ public:
      * @param out_err On failure, filled with a short error message.
      * @return true on success.
      */
-    static bool Write(const std::filesystem::path& path,
-                      std::uint32_t width, std::uint32_t height,
-                      const std::vector<std::uint8_t>& rgb,
-                      std::string& out_err)
+    static bool Write(const std::filesystem::path& path, std::uint32_t width, std::uint32_t height,
+                      const std::vector<std::uint8_t>& rgb, std::string& out_err)
     {
         if (width == 0 || height == 0)
         {
@@ -62,8 +60,7 @@ public:
         out.reserve(64 + rgb.size() + height /*filter bytes*/ + 4096);
 
         // PNG signature.
-        static constexpr std::uint8_t kSig[8] =
-            { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+        static constexpr std::uint8_t kSig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
         out.insert(out.end(), std::begin(kSig), std::end(kSig));
 
         // IHDR ---------------------------------------------------------------
@@ -72,11 +69,11 @@ public:
             ihdr.reserve(13);
             AppendBE32(ihdr, width);
             AppendBE32(ihdr, height);
-            ihdr.push_back(8);      // bit depth
-            ihdr.push_back(2);      // colour type: RGB
-            ihdr.push_back(0);      // compression: deflate
-            ihdr.push_back(0);      // filter: default
-            ihdr.push_back(0);      // interlace: none
+            ihdr.push_back(8); // bit depth
+            ihdr.push_back(2); // colour type: RGB
+            ihdr.push_back(0); // compression: deflate
+            ihdr.push_back(0); // filter: default
+            ihdr.push_back(0); // interlace: none
             WriteChunk(out, "IHDR", ihdr);
         }
 
@@ -104,8 +101,7 @@ public:
             out_err = "failed to open output file for writing";
             return false;
         }
-        f.write(reinterpret_cast<const char*>(out.data()),
-                static_cast<std::streamsize>(out.size()));
+        f.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
         if (!f)
         {
             out_err = "failed to write image bytes";
@@ -114,18 +110,16 @@ public:
         return true;
     }
 
-private:
+  private:
     static void AppendBE32(std::vector<std::uint8_t>& v, std::uint32_t x)
     {
         v.push_back(static_cast<std::uint8_t>((x >> 24) & 0xFF));
         v.push_back(static_cast<std::uint8_t>((x >> 16) & 0xFF));
-        v.push_back(static_cast<std::uint8_t>((x >>  8) & 0xFF));
-        v.push_back(static_cast<std::uint8_t>((x >>  0) & 0xFF));
+        v.push_back(static_cast<std::uint8_t>((x >> 8) & 0xFF));
+        v.push_back(static_cast<std::uint8_t>((x >> 0) & 0xFF));
     }
 
-    static void WriteChunk(std::vector<std::uint8_t>& out,
-                           const char (&type)[5],
-                           const std::vector<std::uint8_t>& data)
+    static void WriteChunk(std::vector<std::uint8_t>& out, const char (&type)[5], const std::vector<std::uint8_t>& data)
     {
         AppendBE32(out, static_cast<std::uint32_t>(data.size()));
         const std::size_t crc_start = out.size();
@@ -134,8 +128,7 @@ private:
         out.push_back(static_cast<std::uint8_t>(type[2]));
         out.push_back(static_cast<std::uint8_t>(type[3]));
         out.insert(out.end(), data.begin(), data.end());
-        const std::uint32_t crc = Crc32(out.data() + crc_start,
-                                        out.size() - crc_start);
+        const std::uint32_t crc = Crc32(out.data() + crc_start, out.size() - crc_start);
         AppendBE32(out, crc);
     }
 
@@ -161,19 +154,17 @@ private:
         while (true)
         {
             const std::size_t remaining = raw.size() - offset;
-            const std::size_t chunk     = remaining > kMax ? kMax : remaining;
-            const bool last             = (offset + chunk == raw.size());
+            const std::size_t chunk = remaining > kMax ? kMax : remaining;
+            const bool last = (offset + chunk == raw.size());
 
             z.push_back(last ? 0x01 : 0x00);
-            const std::uint16_t len  = static_cast<std::uint16_t>(chunk);
+            const std::uint16_t len = static_cast<std::uint16_t>(chunk);
             const std::uint16_t nlen = static_cast<std::uint16_t>(~len);
-            z.push_back(static_cast<std::uint8_t>(len  & 0xFF));
-            z.push_back(static_cast<std::uint8_t>((len  >> 8) & 0xFF));
+            z.push_back(static_cast<std::uint8_t>(len & 0xFF));
+            z.push_back(static_cast<std::uint8_t>((len >> 8) & 0xFF));
             z.push_back(static_cast<std::uint8_t>(nlen & 0xFF));
             z.push_back(static_cast<std::uint8_t>((nlen >> 8) & 0xFF));
-            if (chunk > 0)
-                z.insert(z.end(), raw.begin() + offset,
-                                  raw.begin() + offset + chunk);
+            if (chunk > 0) z.insert(z.end(), raw.begin() + offset, raw.begin() + offset + chunk);
             offset += chunk;
             if (last) break;
         }
@@ -182,8 +173,8 @@ private:
         const std::uint32_t adler = Adler32(raw.data(), raw.size());
         z.push_back(static_cast<std::uint8_t>((adler >> 24) & 0xFF));
         z.push_back(static_cast<std::uint8_t>((adler >> 16) & 0xFF));
-        z.push_back(static_cast<std::uint8_t>((adler >>  8) & 0xFF));
-        z.push_back(static_cast<std::uint8_t>((adler >>  0) & 0xFF));
+        z.push_back(static_cast<std::uint8_t>((adler >> 8) & 0xFF));
+        z.push_back(static_cast<std::uint8_t>((adler >> 0) & 0xFF));
         return z;
     }
 
@@ -194,7 +185,7 @@ private:
         for (std::size_t i = 0; i < len; ++i)
         {
             a = (a + data[i]) % kMod;
-            b = (b + a)       % kMod;
+            b = (b + a) % kMod;
         }
         return (b << 16) | a;
     }

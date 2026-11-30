@@ -37,7 +37,7 @@ class StageCommitter
 {
     IDTX_LOG_CATEGORY("StageCommitter")
 
-public:
+  public:
     /**
      * @brief Commit the composed layer-stack opinions of @p stage into the
      *        original file at @p original_path, dispatching to the flat-file or
@@ -53,21 +53,15 @@ public:
      *         The original file is only replaced atomically once the write has
      *         fully succeeded, so a failed commit never leaves a truncated file.
      */
-    static bool Commit(const pxr::UsdStageRefPtr& stage,
-                       const std::string& original_path,
-                       const std::filesystem::path& uploads_root,
-                       std::string& out_error);
+    static bool Commit(const pxr::UsdStageRefPtr& stage, const std::string& original_path,
+                       const std::filesystem::path& uploads_root, std::string& out_error);
 
-private:
-    static bool CommitFlat(const pxr::UsdStageRefPtr& stage,
-                           const std::string& original_path,
-                           const std::filesystem::path& uploads_root,
-                           std::string& out_error);
+  private:
+    static bool CommitFlat(const pxr::UsdStageRefPtr& stage, const std::string& original_path,
+                           const std::filesystem::path& uploads_root, std::string& out_error);
 
-    static bool CommitUsdz(const pxr::UsdStageRefPtr& stage,
-                           const std::string& original_path,
-                           const std::filesystem::path& uploads_root,
-                           std::string& out_error);
+    static bool CommitUsdz(const pxr::UsdStageRefPtr& stage, const std::string& original_path,
+                           const std::filesystem::path& uploads_root, std::string& out_error);
 };
 
 } // namespace session

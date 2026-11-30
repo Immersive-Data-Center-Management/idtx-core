@@ -21,11 +21,13 @@
 #include "dto/ErrorResponse.h"
 #include "dto/UploadDto.h"
 #include "session/SessionManager.h"
+#include "session/StageCatalog.h"
 
-namespace fs   = std::filesystem;
-using json     = nlohmann::json;
+namespace fs = std::filesystem;
+using json = nlohmann::json;
 
-namespace {
+namespace
+{
 
 /// Cap on the accepted request body. Requests larger than this are rejected
 /// with 413. Overridable via IDTX_UPLOAD_MAX_BYTES.
@@ -33,7 +35,13 @@ std::uint64_t UploadMaxBytes()
 {
     if (const char* v = std::getenv("IDTX_UPLOAD_MAX_BYTES"))
     {
-        try { return std::stoull(v); } catch (...) { /* fall through */ }
+        try
+        {
+            return std::stoull(v);
+        }
+        catch (...)
+        { /* fall through */
+        }
     }
     return 500ull * 1024ull * 1024ull; // 500 MiB
 }
@@ -43,7 +51,8 @@ bool ParseBool(const std::string& s, bool fallback = false) noexcept
     if (s.empty()) return fallback;
     std::string lower;
     lower.reserve(s.size());
-    for (char c : s) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    for (char c: s)
+        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
     return lower == "1" || lower == "true" || lower == "yes" || lower == "on";
 }
 
@@ -79,8 +88,7 @@ idtx::utils::UsdFileLocator& FileServingController::Locator()
 }
 
 std::shared_ptr<void> FileServingController::ReserveUploadName(const std::string& relative_path,
-                                                               const std::filesystem::path& full_path,
-                                                               bool& out_exists)
+                                                               const std::filesystem::path& full_path, bool& out_exists)
 {
     std::lock_guard lk(m_uploads_mutex_);
     if (!m_uploads_in_progress_.insert(relative_path).second) return nullptr;
@@ -90,8 +98,7 @@ std::shared_ptr<void> FileServingController::ReserveUploadName(const std::string
     std::error_code ec;
     out_exists = std::filesystem::exists(full_path, ec);
 
-    return std::shared_ptr<void>(this, [this, relative_path](void*)
-    {
+    return std::shared_ptr<void>(this, [this, relative_path](void*) {
         std::lock_guard release_lk(m_uploads_mutex_);
         m_uploads_in_progress_.erase(relative_path);
     });
@@ -101,19 +108,18 @@ std::shared_ptr<void> FileServingController::ReserveUploadName(const std::string
 // File Serving
 // ---------------------------------------------------------------------------
 
-
-crow::response FileServingController::GetFileList(const crow::request& req)
+crow::response FileServingController::GetFileList(const crow::request& req, const std::string& principal)
 {
     try
     {
         json files = json::array();
         std::string name_filter = req.url_params.get("name_contains") ? req.url_params.get("name_contains") : "";
-        std::string ext_filter  = req.url_params.get("extension")     ? req.url_params.get("extension")     : "";
+        std::string ext_filter = req.url_params.get("extension") ? req.url_params.get("extension") : "";
 
         const std::string root = Locator().GetRoot();
 
-        for (const auto& entry : fs::recursive_directory_iterator(
-                 root, std::filesystem::directory_options::skip_permission_denied))
+        for (const auto& entry:
+             fs::recursive_directory_iterator(root, std::filesystem::directory_options::skip_permission_denied))
         {
             if (!entry.is_regular_file()) continue;
 
@@ -121,22 +127,20 @@ crow::response FileServingController::GetFileList(const crow::request& req)
             if (!idtx::utils::UsdFileLocator::IsUsdFilename(path.filename().string())) continue;
 
             auto relative_path = fs::relative(path, root);
+            if (!idtx::session::StageCatalog(Locator()).Allowed(relative_path.generic_string(), principal, "read"))
+                continue;
             bool match = true;
 
-            if (!name_filter.empty() && path.filename().string().find(name_filter) == std::string::npos)
-                match = false;
-            if (!ext_filter.empty() && !path.filename().string().ends_with("." + ext_filter))
-                match = false;
+            if (!name_filter.empty() && path.filename().string().find(name_filter) == std::string::npos) match = false;
+            if (!ext_filter.empty() && !path.filename().string().ends_with("." + ext_filter)) match = false;
 
             if (match)
             {
-                files.push_back({
-                    {"filepath",  relative_path.string()},
-                    {"filename",  path.filename().string()},
-                    {"directory", relative_path.parent_path().string()},
-                    {"size",      fs::file_size(path)},
-                    {"modified",  fs::last_write_time(path).time_since_epoch().count()}
-                });
+                files.push_back({{"filepath", relative_path.string()},
+                                 {"filename", path.filename().string()},
+                                 {"directory", relative_path.parent_path().string()},
+                                 {"size", fs::file_size(path)},
+                                 {"modified", fs::last_write_time(path).time_since_epoch().count()}});
             }
         }
 
@@ -148,17 +152,17 @@ crow::response FileServingController::GetFileList(const crow::request& req)
     }
 }
 
-crow::response FileServingController::FileExists(const std::string& filepath)
+crow::response FileServingController::FileExists(const std::string& filepath, const std::string& principal)
 {
     try
     {
+        if (!idtx::session::StageCatalog(Locator()).Allowed(filepath, principal, "read"))
+            return idtx::dto::make_error(403, "permission_denied", "Stage read permission required.");
         fs::path resolved;
         auto status = Locator().Resolve(filepath, resolved);
         if (status != idtx::utils::UsdFileLocator::Status::Ok)
         {
-            CROW_LOG_ERROR << "invalid file " << filepath
-                           << " ("
-                           << idtx::utils::UsdFileLocator::StatusToString(status)
+            CROW_LOG_ERROR << "invalid file " << filepath << " (" << idtx::utils::UsdFileLocator::StatusToString(status)
                            << ")";
             crow::response res(404);
             res.body.clear();
@@ -199,23 +203,22 @@ crow::response FileServingController::FileExists(const std::string& filepath)
     }
 }
 
-crow::response FileServingController::ServeFile(const std::string& filepath)
+crow::response FileServingController::ServeFile(const std::string& filepath, const std::string& principal)
 {
     try
     {
+        if (!idtx::session::StageCatalog(Locator()).Allowed(filepath, principal, "read"))
+            return idtx::dto::make_error(403, "permission_denied", "Stage read permission required.");
         fs::path resolved;
         auto status = Locator().Resolve(filepath, resolved);
-        if (status != idtx::utils::UsdFileLocator::Status::Ok)
-            return crow::response(404, "File not found");
+        if (status != idtx::utils::UsdFileLocator::Status::Ok) return crow::response(404, "File not found");
 
         std::ifstream file(resolved, std::ios::binary);
-        std::string content((std::istreambuf_iterator<char>(file)),
-                             std::istreambuf_iterator<char>());
+        std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
         crow::response res(200, content);
         res.set_header("Content-Type", "application/octet-stream");
-        res.set_header("Content-Disposition",
-                       "attachment; filename=" + resolved.filename().string());
+        res.set_header("Content-Disposition", "attachment; filename=" + resolved.filename().string());
         return res;
     }
     catch (const std::exception& e)
@@ -228,7 +231,7 @@ crow::response FileServingController::ServeFile(const std::string& filepath)
 // Upload
 // ---------------------------------------------------------------------------
 
-crow::response FileServingController::UploadFile(const crow::request& req)
+crow::response FileServingController::UploadFile(const crow::request& req, const std::string& principal)
 {
     try
     {
@@ -236,8 +239,7 @@ crow::response FileServingController::UploadFile(const crow::request& req)
         const std::uint64_t max_bytes = UploadMaxBytes();
         if (req.body.size() > max_bytes)
         {
-            return idtx::dto::make_error(413, "payload_too_large",
-                                         "Upload exceeds the configured size limit.");
+            return idtx::dto::make_error(413, "payload_too_large", "Upload exceeds the configured size limit.");
         }
 
         // Crow throws on malformed multipart bodies; convert to a 400.
@@ -246,8 +248,7 @@ crow::response FileServingController::UploadFile(const crow::request& req)
         const auto& file_part = msg.get_part_by_name("file");
         if (file_part.body.empty())
         {
-            return idtx::dto::make_error(400, "invalid_request",
-                                         "Missing or empty 'file' part.");
+            return idtx::dto::make_error(400, "invalid_request", "Missing or empty 'file' part.");
         }
 
         // Filename: explicit "filename" field wins, otherwise use the file
@@ -257,37 +258,40 @@ crow::response FileServingController::UploadFile(const crow::request& req)
         if (filename.empty()) filename = ExtractPartFilename(file_part);
         if (filename.empty())
         {
-            return idtx::dto::make_error(400, "invalid_request",
-                                         "No filename provided.");
+            return idtx::dto::make_error(400, "invalid_request", "No filename provided.");
         }
 
         const std::string target_dir = FieldBody(msg, "path");
-        const bool        overwrite  = ParseBool(FieldBody(msg, "overwrite"), false);
+        const bool overwrite = ParseBool(FieldBody(msg, "overwrite"), false);
 
         fs::path full_path, relative_path;
-        auto vstatus = Locator().ValidateUploadTarget(target_dir, filename,
-                                                     full_path, relative_path);
+        auto vstatus = Locator().ValidateUploadTarget(target_dir, filename, full_path, relative_path);
         switch (vstatus)
         {
-            case idtx::utils::UsdFileLocator::Status::Ok:
-                break;
-            case idtx::utils::UsdFileLocator::Status::NotAUsdFile:
-                return idtx::dto::make_error(400, "invalid_request",
-                    "Only .usd, .usda, .usdc and .usdz files may be uploaded.");
-            case idtx::utils::UsdFileLocator::Status::InvalidEncoding:
-                return idtx::dto::make_error(400, "invalid_request",
-                    "Path contains invalid percent-encoding.");
-            case idtx::utils::UsdFileLocator::Status::OutsideRoot:
-                return idtx::dto::make_error(403, "forbidden_path",
-                    "Resolved path is outside the uploads root.");
-            case idtx::utils::UsdFileLocator::Status::InvalidPath:
-            case idtx::utils::UsdFileLocator::Status::NotFound:
-            default:
-                return idtx::dto::make_error(400, "invalid_request",
-                    std::string("Invalid path: ") +
-                    idtx::utils::UsdFileLocator::StatusToString(vstatus));
+        case idtx::utils::UsdFileLocator::Status::Ok:
+            break;
+        case idtx::utils::UsdFileLocator::Status::NotAUsdFile:
+            return idtx::dto::make_error(400, "invalid_request",
+                                         "Only .usd, .usda, .usdc and .usdz files may be uploaded.");
+        case idtx::utils::UsdFileLocator::Status::InvalidEncoding:
+            return idtx::dto::make_error(400, "invalid_request", "Path contains invalid percent-encoding.");
+        case idtx::utils::UsdFileLocator::Status::OutsideRoot:
+            return idtx::dto::make_error(403, "forbidden_path", "Resolved path is outside the uploads root.");
+        case idtx::utils::UsdFileLocator::Status::InvalidPath:
+        case idtx::utils::UsdFileLocator::Status::NotFound:
+        default:
+            return idtx::dto::make_error(400, "invalid_request",
+                                         std::string("Invalid path: ") +
+                                             idtx::utils::UsdFileLocator::StatusToString(vstatus));
         }
 
+        // Managed sources can only be replaced through authorized publication,
+        // which checks both the source revision and the data-only profile.
+        const idtx::session::StageCatalog catalog(Locator());
+        if (idtx::session::StageCatalog::ManagedPath(relative_path.generic_string()) ||
+            !catalog.FindByFile(relative_path.generic_string()).is_null())
+            return idtx::dto::make_error(403, "managed_stage_publish_required",
+                                         "Use a managed session's commit endpoint to publish this stage.");
         // Only one upload of a name runs at a time: a second one is rejected
         // instead of racing the first. The reservation also fixes whether
         // the file exists until this upload has renamed its file into place,
@@ -299,12 +303,12 @@ crow::response FileServingController::UploadFile(const crow::request& req)
         if (!reservation)
         {
             return idtx::dto::make_error(503, "unavailable",
-                "Another upload of this file is still in progress; retry later.");
+                                         "Another upload of this file is still in progress; retry later.");
         }
         if (target_existed_before && !overwrite)
         {
-            return idtx::dto::make_error(409, "conflict",
-                "A file with the same name already exists. Set 'overwrite=true' to replace it.");
+            return idtx::dto::make_error(
+                409, "conflict", "A file with the same name already exists. Set 'overwrite=true' to replace it.");
         }
 
         // Replacing an existing file takes the session manager's file-write
@@ -319,12 +323,11 @@ crow::response FileServingController::UploadFile(const crow::request& req)
         {
             if (auto sm = m_session_manager_.lock())
             {
-                write_slot = sm->AcquireFileWriteSlot(
-                    idtx::session::SessionManager::kCommitTimeout);
+                write_slot = sm->AcquireFileWriteSlot(idtx::session::SessionManager::kCommitTimeout);
                 if (!write_slot)
                 {
                     return idtx::dto::make_error(503, "unavailable",
-                        "Another commit or upload is still writing; retry later.");
+                                                 "Another commit or upload is still writing; retry later.");
                 }
             }
         }
@@ -336,10 +339,8 @@ crow::response FileServingController::UploadFile(const crow::request& req)
         auto dir_status = Locator().EnsureDirectoryInsideRoot(parent_dir, ec);
         if (dir_status != idtx::utils::UsdFileLocator::Status::Ok)
         {
-            IDTX_LOG(IDTX_ERROR, "Cannot create upload directory '{}': {} ({})",
-                     parent_dir.string(),
-                     idtx::utils::UsdFileLocator::StatusToString(dir_status),
-                     ec ? ec.message() : "no errno");
+            IDTX_LOG(IDTX_ERROR, "Cannot create upload directory '{}': {} ({})", parent_dir.string(),
+                     idtx::utils::UsdFileLocator::StatusToString(dir_status), ec ? ec.message() : "no errno");
 
             // A permission problem is an operator/deployment misconfiguration
             // (e.g. the uploads volume is not writable by the server's user),
@@ -348,11 +349,10 @@ crow::response FileServingController::UploadFile(const crow::request& req)
             if (dir_status == idtx::utils::UsdFileLocator::Status::PermissionDenied)
             {
                 return idtx::dto::make_error(500, "internal_error",
-                    "Upload target directory is not writable by the server. "
-                    "This is a server configuration issue.");
+                                             "Upload target directory is not writable by the server. "
+                                             "This is a server configuration issue.");
             }
-            return idtx::dto::make_error(500, "internal_error",
-                                         "Failed to prepare target directory.");
+            return idtx::dto::make_error(500, "internal_error", "Failed to prepare target directory.");
         }
 
         // Write atomically: dump to a sibling temp file, fsync-lite, then
@@ -362,17 +362,14 @@ crow::response FileServingController::UploadFile(const crow::request& req)
             std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
             if (!out)
             {
-                return idtx::dto::make_error(500, "internal_error",
-                                             "Failed to open target file for writing.");
+                return idtx::dto::make_error(500, "internal_error", "Failed to open target file for writing.");
             }
-            out.write(file_part.body.data(),
-                      static_cast<std::streamsize>(file_part.body.size()));
+            out.write(file_part.body.data(), static_cast<std::streamsize>(file_part.body.size()));
             if (!out)
             {
                 std::error_code rmec;
                 fs::remove(tmp_path, rmec);
-                return idtx::dto::make_error(500, "internal_error",
-                                             "Failed to write file bytes.");
+                return idtx::dto::make_error(500, "internal_error", "Failed to write file bytes.");
             }
         }
         fs::rename(tmp_path, full_path, ec);
@@ -380,8 +377,7 @@ crow::response FileServingController::UploadFile(const crow::request& req)
         {
             std::error_code rmec;
             fs::remove(tmp_path, rmec);
-            return idtx::dto::make_error(500, "internal_error",
-                                         "Failed to finalise uploaded file: " + ec.message());
+            return idtx::dto::make_error(500, "internal_error", "Failed to finalise uploaded file: " + ec.message());
         }
 
         // ---- Reload the in-memory layer when this upload replaced an
@@ -397,19 +393,16 @@ crow::response FileServingController::UploadFile(const crow::request& req)
             {
                 try
                 {
-                    if (sm->ReloadSharedLayer(relative_path.generic_string(),
-                                              std::move(write_slot)))
+                    if (sm->ReloadSharedLayer(relative_path.generic_string(), std::move(write_slot)))
                     {
-                        IDTX_LOG(IDTX_INFO,
-                                 "Upload replaced '{}'; queued a reload of its layer.",
+                        IDTX_LOG(IDTX_INFO, "Upload replaced '{}'; queued a reload of its layer.",
                                  relative_path.generic_string());
                     }
                 }
                 catch (const std::exception& e)
                 {
-                    IDTX_LOG(IDTX_ERROR,
-                             "ReloadSharedLayer failed for '{}': {}",
-                             relative_path.generic_string(), e.what());
+                    IDTX_LOG(IDTX_ERROR, "ReloadSharedLayer failed for '{}': {}", relative_path.generic_string(),
+                             e.what());
                 }
             }
         }
@@ -419,25 +412,23 @@ crow::response FileServingController::UploadFile(const crow::request& req)
         if (m_thumbnails_)
         {
             const std::string ext = m_thumbnails_->Extension();
-            const fs::path thumbs_dir  = parent_dir / "thumbs";
-            const fs::path thumb_full  = thumbs_dir / (relative_path.stem().string() + ext);
-            const fs::path thumb_rel   = (relative_path.parent_path() / "thumbs" /
-                                          (relative_path.stem().string() + ext));
+            const fs::path thumbs_dir = parent_dir / "thumbs";
+            const fs::path thumb_full = thumbs_dir / (relative_path.stem().string() + ext);
+            const fs::path thumb_rel = (relative_path.parent_path() / "thumbs" / (relative_path.stem().string() + ext));
 
             auto thumbs_status = Locator().EnsureDirectoryInsideRoot(thumbs_dir, ec);
             if (thumbs_status != idtx::utils::UsdFileLocator::Status::Ok)
             {
-                IDTX_LOG(IDTX_ERROR, "Cannot create thumbs directory '{}': {}",
-                         thumbs_dir.string(),
+                IDTX_LOG(IDTX_ERROR, "Cannot create thumbs directory '{}': {}", thumbs_dir.string(),
                          idtx::utils::UsdFileLocator::StatusToString(thumbs_status));
                 thumb_info.status = idtx::dto::ThumbnailStatus::Failed;
-                thumb_info.error  = "Failed to prepare thumbs directory.";
+                thumb_info.error = "Failed to prepare thumbs directory.";
             }
             else
             {
                 m_thumbnails_->Submit(full_path, thumb_full);
                 thumb_info.status = idtx::dto::ThumbnailStatus::Queued;
-                thumb_info.path   = thumb_rel.generic_string();
+                thumb_info.path = thumb_rel.generic_string();
             }
         }
         else
@@ -446,10 +437,10 @@ crow::response FileServingController::UploadFile(const crow::request& req)
         }
 
         idtx::dto::UploadResponse resp;
-        resp.filepath  = relative_path.generic_string();
-        resp.filename  = relative_path.filename().string();
+        resp.filepath = relative_path.generic_string();
+        resp.filename = relative_path.filename().string();
         resp.directory = relative_path.parent_path().generic_string();
-        resp.size      = fs::file_size(full_path, ec);
+        resp.size = fs::file_size(full_path, ec);
         if (ec) resp.size = file_part.body.size();
         resp.thumbnail = thumb_info;
 
@@ -461,8 +452,7 @@ crow::response FileServingController::UploadFile(const crow::request& req)
     catch (const std::exception& e)
     {
         IDTX_LOG(IDTX_ERROR, "UploadFile failed: {}", e.what());
-        return idtx::dto::make_error(400, "invalid_request",
-                                     std::string("Malformed upload: ") + e.what());
+        return idtx::dto::make_error(400, "invalid_request", std::string("Malformed upload: ") + e.what());
     }
 }
 
@@ -470,10 +460,9 @@ crow::response FileServingController::UploadFile(const crow::request& req)
 // Thumbnail retrieval
 // ---------------------------------------------------------------------------
 
-idtx::utils::UsdFileLocator::Status
-FileServingController::ResolveThumbnailPath(const std::string& usd_filepath,
-                                            fs::path& out_full,
-                                            fs::path& out_relative) const
+idtx::utils::UsdFileLocator::Status FileServingController::ResolveThumbnailPath(const std::string& usd_filepath,
+                                                                                fs::path& out_full,
+                                                                                fs::path& out_relative) const
 {
     // Reuse the same syntactic validation the download endpoint uses so the
     // client-supplied USD path can't escape the uploads root even when the
@@ -488,42 +477,38 @@ FileServingController::ResolveThumbnailPath(const std::string& usd_filepath,
     // Determine the thumbnail extension: prefer the configured worker's
     // extension, but fall back to ".png" when the controller was constructed
     // without a worker (e.g. in tests).
-    const std::string ext = m_thumbnails_
-        ? std::string(m_thumbnails_->Extension())
-        : std::string(".png");
+    const std::string ext = m_thumbnails_ ? std::string(m_thumbnails_->Extension()) : std::string(".png");
 
     fs::path decoded_path(decoded);
-    fs::path relative = decoded_path.parent_path() / "thumbs" /
-                        (decoded_path.stem().string() + ext);
+    fs::path relative = decoded_path.parent_path() / "thumbs" / (decoded_path.stem().string() + ext);
 
     fs::path candidate = (fs::path(m_locator_->GetRoot()) / relative).lexically_normal();
 
     // Verify containment under the root.
     fs::path normalised_root = fs::path(m_locator_->GetRoot()).lexically_normal();
-    auto mismatch_it = std::mismatch(normalised_root.begin(), normalised_root.end(),
-                                     candidate.begin(), candidate.end());
-    if (mismatch_it.first != normalised_root.end())
-        return idtx::utils::UsdFileLocator::Status::OutsideRoot;
-    for (const auto& part : relative)
+    auto mismatch_it =
+        std::mismatch(normalised_root.begin(), normalised_root.end(), candidate.begin(), candidate.end());
+    if (mismatch_it.first != normalised_root.end()) return idtx::utils::UsdFileLocator::Status::OutsideRoot;
+    for (const auto& part: relative)
         if (part == "..") return idtx::utils::UsdFileLocator::Status::OutsideRoot;
 
-    out_full     = candidate;
+    out_full = candidate;
     out_relative = relative;
     return idtx::utils::UsdFileLocator::Status::Ok;
 }
 
-crow::response FileServingController::ThumbnailExists(const std::string& usd_filepath)
+crow::response FileServingController::ThumbnailExists(const std::string& usd_filepath, const std::string& principal)
 {
+    if (!idtx::session::StageCatalog(Locator()).Allowed(usd_filepath, principal, "read"))
+        return idtx::dto::make_error(403, "permission_denied", "Stage read permission required.");
     try
     {
         fs::path full, rel;
         auto s = ResolveThumbnailPath(usd_filepath, full, rel);
-        if (s != idtx::utils::UsdFileLocator::Status::Ok)
-            return crow::response(404);
+        if (s != idtx::utils::UsdFileLocator::Status::Ok) return crow::response(404);
 
         std::error_code ec;
-        if (!fs::exists(full, ec) || !fs::is_regular_file(full, ec))
-            return crow::response(404);
+        if (!fs::exists(full, ec) || !fs::is_regular_file(full, ec)) return crow::response(404);
         return crow::response(200);
     }
     catch (const std::exception& e)
@@ -533,36 +518,37 @@ crow::response FileServingController::ThumbnailExists(const std::string& usd_fil
     }
 }
 
-crow::response FileServingController::ServeThumbnail(const std::string& usd_filepath)
+crow::response FileServingController::ServeThumbnail(const std::string& usd_filepath, const std::string& principal)
 {
+    if (!idtx::session::StageCatalog(Locator()).Allowed(usd_filepath, principal, "read"))
+        return idtx::dto::make_error(403, "permission_denied", "Stage read permission required.");
     try
     {
         fs::path full, rel;
         auto s = ResolveThumbnailPath(usd_filepath, full, rel);
         if (s != idtx::utils::UsdFileLocator::Status::Ok)
-            return idtx::dto::make_error(404, "not_found",
-                                         "Thumbnail path resolution failed.");
+            return idtx::dto::make_error(404, "not_found", "Thumbnail path resolution failed.");
 
         std::error_code ec;
         if (!fs::exists(full, ec) || !fs::is_regular_file(full, ec))
         {
-            return idtx::dto::make_error(404, "not_found",
-                                         "Thumbnail has not been generated yet.");
+            return idtx::dto::make_error(404, "not_found", "Thumbnail has not been generated yet.");
         }
 
         std::ifstream f(full, std::ios::binary);
-        std::string content((std::istreambuf_iterator<char>(f)),
-                             std::istreambuf_iterator<char>());
+        std::string content((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 
         crow::response res(200, content);
         // Content-Type is inferred from the configured generator's extension;
         // both ".png" and ".jpg"/".jpeg" are commonly supported by browsers.
         const std::string ext = full.extension().string();
-        if      (ext == ".png")                res.set_header("Content-Type", "image/png");
-        else if (ext == ".jpg" || ext == ".jpeg") res.set_header("Content-Type", "image/jpeg");
-        else                                   res.set_header("Content-Type", "application/octet-stream");
-        res.set_header("Content-Disposition",
-                       "inline; filename=" + full.filename().string());
+        if (ext == ".png")
+            res.set_header("Content-Type", "image/png");
+        else if (ext == ".jpg" || ext == ".jpeg")
+            res.set_header("Content-Type", "image/jpeg");
+        else
+            res.set_header("Content-Type", "application/octet-stream");
+        res.set_header("Content-Disposition", "inline; filename=" + full.filename().string());
         return res;
     }
     catch (const std::exception& e)

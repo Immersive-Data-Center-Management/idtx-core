@@ -35,27 +35,27 @@ namespace session
  */
 struct CreatedPrim
 {
-    std::string name;       ///< Server-assigned unique child name.
-    std::string prim_path;  ///< Absolute path of the created prim.
+    std::string name;      ///< Server-assigned unique child name.
+    std::string prim_path; ///< Absolute path of the created prim.
 
-    bool        has_size = false;
-    double      size = 0.0;
-    bool        has_height = false;
-    double      height = 0.0;
-    bool        has_radius = false;
-    double      radius = 0.0;
-    bool        has_axis = false;
+    bool has_size = false;
+    double size = 0.0;
+    bool has_height = false;
+    double height = 0.0;
+    bool has_radius = false;
+    double radius = 0.0;
+    bool has_axis = false;
     std::string axis;
-    bool        has_width = false;
-    double      width = 0.0;
-    bool        has_length = false;
-    double      length = 0.0;
+    bool has_width = false;
+    double width = 0.0;
+    bool has_length = false;
+    double length = 0.0;
 
     // Set for a PRIM_TYPE_REF prim: the arc kind authored and the
     // broadcast (root-layer-relative) reference path, `<prim>` suffix included.
-    bool                  has_ref = false;
+    bool has_ref = false;
     idtxcore::PrimRefType ref_type = idtxcore::PRIM_REF_REFERENCE;
-    std::string           reference_path;
+    std::string reference_path;
 
     // True only when the request carried a local transform AND it was
     // successfully authored onto the prim. A transform that could not be
@@ -69,20 +69,20 @@ class PrimDispatcher
 {
     IDTX_LOG_CATEGORY("PrimDispatcher")
 
-public:
+  public:
     /**
      * @brief Outcome of a Create() request.
      */
     enum class CreatePrimStatus
     {
         Ok,
-        InvalidStage,       ///< The stage is invalid/null
-        InvalidType,        ///< The prim tye to be authored is unknown
-        InvalidParent,      ///< The parent of the prim to be authored is invalid (e.g. nested GPrims)
-        InvalidReference,   ///< The reference is invalid or unresolvable
-        Failed,             ///< openUSD failed to author the prim
+        InvalidStage,     ///< The stage is invalid/null
+        InvalidType,      ///< The prim tye to be authored is unknown
+        InvalidParent,    ///< The parent of the prim to be authored is invalid (e.g. nested GPrims)
+        InvalidReference, ///< The reference is invalid or unresolvable
+        Failed,           ///< openUSD failed to author the prim
     };
-    
+
     static const char* CreatePrimStatusToString(CreatePrimStatus status) noexcept;
     /**
      * @brief Create a primitive described by @p req under its parent path.
@@ -114,10 +114,8 @@ public:
      *            kind and broadcast reference path.
      * @return The status of the creation. Never throws.
      */
-    static CreatePrimStatus Create(const pxr::UsdStageRefPtr& stage,
-                       const idtxcore::CreatePrimRequest& req,
-                       const std::string& uploads_root,
-                       CreatedPrim& out);
+    static CreatePrimStatus Create(const pxr::UsdStageRefPtr& stage, const idtxcore::CreatePrimRequest& req,
+                                   const std::string& uploads_root, CreatedPrim& out);
 
     /**
      * @brief Outcome of a SetActive() request.
@@ -156,9 +154,7 @@ public:
      *
      * @return The granular outcome; never throws.
      */
-    static SetActiveStatus SetActive(const pxr::UsdStageRefPtr& stage,
-                                     const std::string& prim_path,
-                                     bool active);
+    static SetActiveStatus SetActive(const pxr::UsdStageRefPtr& stage, const std::string& prim_path, bool active);
 
     /**
      * @brief Map a USD prim type name (e.g. "Cube") to its PrimType, or
@@ -174,9 +170,7 @@ public:
      *        apply to @p type are set. Used by the join snapshot to describe a
      *        previously created prim.
      */
-    static void ReadAttributes(const pxr::UsdPrim& prim,
-                               idtxcore::PrimType type,
-                               CreatedPrim& out);
+    static void ReadAttributes(const pxr::UsdPrim& prim, idtxcore::PrimType type, CreatedPrim& out);
 
     /**
      * @brief Fill @p out with the schema fallback geometry attributes for

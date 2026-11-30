@@ -21,8 +21,8 @@
 class HealthController
 {
     IDTX_LOG_CATEGORY("HealthController");
-    
-public:
+
+  public:
     /**
      * @brief Handle @c GET /api/v1/health.
      *
@@ -35,5 +35,5 @@ public:
      *            compatibility with Crow route handlers).
      * @return 200 OK JSON response.
      */
-    crow::response GetHealth(const crow::request &req);
+    crow::response GetHealth(const crow::request& req);
 };

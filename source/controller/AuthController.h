@@ -23,7 +23,7 @@ class AuthController
 {
     IDTX_LOG_CATEGORY("AuthController")
 
-public:
+  public:
     /**
      * @brief Constructs the AuthController with OAuth2 client configuration.
      *
@@ -33,10 +33,7 @@ public:
      *                     client is public.
      * @param scope        Optional OAuth2 scope(s). Empty string for default.
      */
-    AuthController(std::string tokenUrl,
-                   std::string clientId,
-                   std::string clientSecret,
-                   std::string scope);
+    AuthController(std::string tokenUrl, std::string clientId, std::string clientSecret, std::string scope);
     ~AuthController() = default;
 
     /**
@@ -52,10 +49,9 @@ public:
      * @param trustForwardedFor Whether to derive the client key from
      *                          X-Forwarded-For (true behind an ingress/LB).
      */
-    void SetLoginThrottler(std::shared_ptr<idtx::middleware::LoginThrottler> throttler,
-                           bool trustForwardedFor)
+    void SetLoginThrottler(std::shared_ptr<idtx::middleware::LoginThrottler> throttler, bool trustForwardedFor)
     {
-        m_loginThrottler_    = std::move(throttler);
+        m_loginThrottler_ = std::move(throttler);
         m_trustForwardedFor_ = trustForwardedFor;
     }
 
@@ -79,7 +75,7 @@ public:
      */
     crow::response Login(const crow::request& req);
 
-private:
+  private:
     std::string m_tokenUrl_;
     std::string m_clientId_;
     std::string m_clientSecret_;

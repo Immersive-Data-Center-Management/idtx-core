@@ -13,16 +13,14 @@ namespace idtx
 namespace session
 {
 
-SessionFlusher::SessionFlusher(std::shared_ptr<SessionManager> manager,
-                               std::chrono::milliseconds interval)
-    : m_manager_(std::move(manager))
-    , m_interval_(interval)
+SessionFlusher::SessionFlusher(std::shared_ptr<SessionManager> manager, std::chrono::milliseconds interval)
+    : m_manager_(std::move(manager)),
+      m_interval_(interval)
 {
     if (m_manager_)
     {
         m_thread_ = std::thread(&SessionFlusher::Run, this);
-        IDTX_LOG(IDTX_INFO, "Session flusher started (interval {}ms).",
-                 static_cast<long long>(m_interval_.count()));
+        IDTX_LOG(IDTX_INFO, "Session flusher started (interval {}ms).", static_cast<long long>(m_interval_.count()));
     }
 }
 
@@ -35,12 +33,17 @@ SessionFlusher::~SessionFlusher()
     m_cv_.notify_all();
     if (m_thread_.joinable()) m_thread_.join();
 
-    // Final synchronous flush so edits made since the last tick are not lost on
-    // a clean shutdown.
+    // Queue a final sweep. Manager teardown drains these commands and takes a
+    // final persistent-workspace checkpoint before releasing the stage.
     if (m_manager_)
     {
-        try { m_manager_->SubmitFlushDirtySessionsCommand(); }
-        catch (...) { /* best-effort on shutdown */ }
+        try
+        {
+            m_manager_->SubmitFlushDirtySessionsCommand();
+        }
+        catch (...)
+        { /* best-effort on shutdown */
+        }
     }
 }
 

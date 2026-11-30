@@ -41,7 +41,8 @@ bool WsTestClient::is_open() const noexcept
 
 WsTestClient::ConnectResult WsTestClient::Connect(const std::string& host,
                                                   std::uint16_t port,
-                                                  const std::string& target)
+                                                  const std::string& target,
+                                                  const std::string& bearer_token)
 {
     ConnectResult r;
     try
@@ -53,6 +54,11 @@ WsTestClient::ConnectResult WsTestClient::Connect(const std::string& host,
 
         auto& lowest = beast::get_lowest_layer(*m_impl_->ws);
         net::connect(lowest, results.begin(), results.end());
+        if (!bearer_token.empty())
+            m_impl_->ws->set_option(beast::websocket::stream_base::decorator(
+                [bearer_token](beast::websocket::request_type& request) {
+                    request.set(http::field::authorization, "Bearer " + bearer_token);
+                }));
 
         // Capture the response so we can inspect the HTTP status on reject.
         beast::websocket::response_type resp;
@@ -120,6 +126,7 @@ std::optional<std::string> WsTestClient::ReadBinary(std::chrono::milliseconds ti
             timer.cancel();
             if (ec)
             {
+                if (ec == beast::websocket::error::closed) m_impl_->open = false;
                 // A cancellation triggered by the deadline timer above shows up
                 // here as operation_aborted; treat it as "timed out" rather
                 // than a hard failure.

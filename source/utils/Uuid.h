@@ -26,7 +26,7 @@ inline std::string GenerateUuidV4()
     std::array<std::uint8_t, 16> bytes{};
     std::uint64_t a = rng();
     std::uint64_t b = rng();
-    std::memcpy(bytes.data(),     &a, 8);
+    std::memcpy(bytes.data(), &a, 8);
     std::memcpy(bytes.data() + 8, &b, 8);
 
     // RFC 4122 v4: set version (4) and variant (10xx)

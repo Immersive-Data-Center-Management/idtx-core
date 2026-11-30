@@ -31,18 +31,21 @@ namespace thumbnails
 
 class PlaceholderThumbnailGenerator final : public ThumbnailGenerator
 {
-public:
+  public:
     explicit PlaceholderThumbnailGenerator(std::uint32_t size = 256) noexcept
         : m_size_(size == 0 ? 256u : size)
-    {}
+    {
+    }
 
-    bool Generate(const std::filesystem::path& usd_file,
-                  const std::filesystem::path& out_path,
+    bool Generate(const std::filesystem::path& usd_file, const std::filesystem::path& out_path,
                   std::string& out_error) override;
 
-    const char* Extension() const noexcept override { return ".png"; }
+    const char* Extension() const noexcept override
+    {
+        return ".png";
+    }
 
-private:
+  private:
     std::uint32_t m_size_;
 };
 

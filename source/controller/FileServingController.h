@@ -23,7 +23,13 @@
 #include "utils/UsdFileLocator.h"
 #include "thumbnails/ThumbnailWorker.h"
 
-namespace idtx { namespace session { class SessionManager; } }
+namespace idtx
+{
+namespace session
+{
+class SessionManager;
+}
+} // namespace idtx
 
 /**
  * @brief HTTP controller for listing, downloading, uploading USD files and
@@ -39,7 +45,7 @@ class FileServingController
 {
     IDTX_LOG_CATEGORY("FileServingController")
 
-public:
+  public:
     /**
      * @brief Default-construct a controller with a lazily-initialised locator.
      *
@@ -69,10 +75,11 @@ public:
     explicit FileServingController(std::shared_ptr<idtx::utils::UsdFileLocator> locator,
                                    std::shared_ptr<idtx::thumbnails::ThumbnailWorker> thumbnails = {},
                                    std::shared_ptr<idtx::session::SessionManager> session_manager = {})
-        : m_locator_(std::move(locator))
-        , m_thumbnails_(std::move(thumbnails))
-        , m_session_manager_(session_manager)
-    {}
+        : m_locator_(std::move(locator)),
+          m_thumbnails_(std::move(thumbnails)),
+          m_session_manager_(session_manager)
+    {
+    }
     ~FileServingController() = default;
 
     /**
@@ -84,12 +91,16 @@ public:
      * traversal, unreadable entries and files outside the root are silently
      * skipped so the response never leaks server-side layout details.
      *
-     * @param req The incoming HTTP request. Query parameters are accepted
-     *            for pagination/filtering (see implementation).
+     * @param req       The incoming HTTP request. Query parameters are accepted
+     *                  for pagination/filtering (see implementation).
+     * @param principal Authenticated caller identity (JWT subject) used to filter
+     *                  files by stage read permission. Defaults to empty for
+     *                  anonymous access to unmanaged files. Files without read
+     *                  permission are omitted from the result.
      * @return A JSON response with the list of files, or an error response
      *         if the uploads root is not configured or unreadable.
      */
-    crow::response GetFileList(const crow::request& req);
+    crow::response GetFileList(const crow::request& req, const std::string& principal = {});
 
     /**
      * @brief HEAD probe for the existence of a specific USD file.
@@ -98,10 +109,13 @@ public:
      * body, mirroring the semantics of an HTTP HEAD request.
      *
      * @param filepath  URL-decoded path relative to the uploads root.
+     * @param principal Authenticated caller identity (JWT subject) used to check
+     *                  stage read permission. Defaults to empty for anonymous
+     *                  access to unmanaged files; denied access returns 403.
      * @return 200 if the file exists and is a valid USD file; a 4xx error
      *         response describing the reason otherwise.
      */
-    crow::response FileExists(const std::string& filepath);
+    crow::response FileExists(const std::string& filepath, const std::string& principal = {});
 
     /**
      * @brief Stream a single USD file back to the client.
@@ -112,10 +126,13 @@ public:
      * @c Content-Disposition header with the original file name.
      *
      * @param filepath  URL-decoded path relative to the uploads root.
+     * @param principal Authenticated caller identity (JWT subject) used to check
+     *                  stage read permission. Defaults to empty for anonymous
+     *                  access to unmanaged files; denied access returns 403.
      * @return 200 with the file body on success; 4xx on validation failure
      *         or missing file.
      */
-    crow::response ServeFile(const std::string& filepath);
+    crow::response ServeFile(const std::string& filepath, const std::string& principal = {});
 
     /**
      * @brief Multipart upload endpoint.
@@ -128,16 +145,25 @@ public:
      *
      * On success the response body is a JSON @c UploadResponse describing the
      * stored file and the thumbnail's asynchronous status.
+     *
+     * @param req       The incoming HTTP request containing the multipart body.
+     * @param principal Authenticated caller identity (JWT subject), empty by
+     *                  default when unauthenticated. Currently unused: uploads
+     *                  to managed stages are rejected regardless of identity.
      */
-    crow::response UploadFile(const crow::request& req);
+    crow::response UploadFile(const crow::request& req, const std::string& principal = {});
 
     /**
      * @brief Serve the thumbnail image belonging to a given USD file.
      * @param usd_filepath  Path (relative to uploads root) of the USD file the
      *                      thumbnail was generated for. The controller derives
      *                      the actual image path as `<dir>/thumbs/<stem>.png`.
+     * @param principal     Authenticated caller identity (JWT subject) used to
+     *                      check the USD file's stage read permission. Defaults
+     *                      to empty for anonymous access to unmanaged files;
+     *                      denied access returns 403.
      */
-    crow::response ServeThumbnail(const std::string& usd_filepath);
+    crow::response ServeThumbnail(const std::string& usd_filepath, const std::string& principal = {});
 
     /**
      * @brief HEAD probe for the availability of a thumbnail image.
@@ -148,8 +174,12 @@ public:
      *
      * @param usd_filepath  Path (relative to uploads root) of the USD file
      *                      whose thumbnail is being queried.
+     * @param principal     Authenticated caller identity (JWT subject) used to
+     *                      check the USD file's stage read permission. Defaults
+     *                      to empty for anonymous access to unmanaged files;
+     *                      denied access returns 403.
      */
-    crow::response ThumbnailExists(const std::string& usd_filepath);
+    crow::response ThumbnailExists(const std::string& usd_filepath, const std::string& principal = {});
 
     /**
      * @brief Direct access to the shared file locator.
@@ -162,9 +192,12 @@ public:
      *         was default-constructed and the locator has not yet been
      *         lazily initialised.
      */
-    const std::shared_ptr<idtx::utils::UsdFileLocator>& GetLocator() const noexcept { return m_locator_; }
+    const std::shared_ptr<idtx::utils::UsdFileLocator>& GetLocator() const noexcept
+    {
+        return m_locator_;
+    }
 
-private:
+  private:
     /// Lazily initialise the locator if the controller was default-constructed.
     idtx::utils::UsdFileLocator& Locator();
 
@@ -172,28 +205,26 @@ private:
     /// root, applying the same path-traversal defence as @c Locator().Resolve.
     /// Returns Ok even if the thumbnail file does not (yet) exist; the caller
     /// is expected to check separately.
-    idtx::utils::UsdFileLocator::Status ResolveThumbnailPath(
-        const std::string& usd_filepath,
-        std::filesystem::path& out_full,
-        std::filesystem::path& out_relative) const;
+    idtx::utils::UsdFileLocator::Status ResolveThumbnailPath(const std::string& usd_filepath,
+                                                             std::filesystem::path& out_full,
+                                                             std::filesystem::path& out_relative) const;
 
     /// Reserve @p relative_path for one upload until the returned handle is
     /// released, or return an empty handle if another upload of the same
     /// path is still running. Also reports whether the file existed when the
     /// reservation was taken: while the name is reserved, no other upload
     /// can create or replace it.
-    std::shared_ptr<void> ReserveUploadName(const std::string& relative_path,
-                                            const std::filesystem::path& full_path,
+    std::shared_ptr<void> ReserveUploadName(const std::string& relative_path, const std::filesystem::path& full_path,
                                             bool& out_exists);
 
-    std::shared_ptr<idtx::utils::UsdFileLocator>       m_locator_;
+    std::shared_ptr<idtx::utils::UsdFileLocator> m_locator_;
     std::shared_ptr<idtx::thumbnails::ThumbnailWorker> m_thumbnails_;
     /// Uploads-relative names of the uploads in progress. Guarded by
     /// m_uploads_mutex_, which is held only to check and update the set.
-    std::mutex                                         m_uploads_mutex_;
-    std::set<std::string>                              m_uploads_in_progress_;
+    std::mutex m_uploads_mutex_;
+    std::set<std::string> m_uploads_in_progress_;
     /// Non-owning link to the session manager. Used only by @c UploadFile
     /// to trigger stage reloads on file replacement. Never dereferenced
     /// without first acquiring the @c weak_ptr into a @c shared_ptr.
-    std::weak_ptr<idtx::session::SessionManager>       m_session_manager_;
+    std::weak_ptr<idtx::session::SessionManager> m_session_manager_;
 };

@@ -35,7 +35,7 @@ class UsdFileLocator
 {
     IDTX_LOG_CATEGORY("UsdFileLocator")
 
-public:
+  public:
     /**
      * @brief Result of a path/file validation.
      */
@@ -51,13 +51,20 @@ public:
     };
 
     explicit UsdFileLocator(std::string uploads_root = "uploads", std::string sessions_root = "sessions")
-        : m_root_(std::move(uploads_root))
-        , m_session_root_(std::move(sessions_root))
-    {}
+        : m_root_(std::move(uploads_root)),
+          m_session_root_(std::move(sessions_root))
+    {
+    }
 
-    const std::string& GetRoot() const noexcept { return m_root_; }
+    const std::string& GetRoot() const noexcept
+    {
+        return m_root_;
+    }
 
-    const std::string& GetSessionRoot() const noexcept { return m_session_root_; }
+    const std::string& GetSessionRoot() const noexcept
+    {
+        return m_session_root_;
+    }
 
     /**
      * @brief Validate purely syntactic aspects of a (possibly URL-encoded) path.
@@ -106,8 +113,7 @@ public:
         std::filesystem::path canonical_root = std::filesystem::canonical(m_root_, ec);
         if (ec)
         {
-            IDTX_LOG(IDTX_ERROR, "Uploads root '{}' is not accessible: {}",
-                     m_root_, ec.message());
+            IDTX_LOG(IDTX_ERROR, "Uploads root '{}' is not accessible: {}", m_root_, ec.message());
             return Status::NotFound;
         }
 
@@ -115,8 +121,8 @@ public:
         if (ec) return Status::NotFound;
 
         // Ensure the resolved path is within the uploads directory.
-        auto mismatch = std::mismatch(canonical_root.begin(), canonical_root.end(),
-                                      canonical_file.begin(), canonical_file.end());
+        auto mismatch =
+            std::mismatch(canonical_root.begin(), canonical_root.end(), canonical_file.begin(), canonical_file.end());
         if (mismatch.first != canonical_root.end()) return Status::OutsideRoot;
 
         if (!std::filesystem::exists(candidate)) return Status::NotFound;
@@ -161,10 +167,7 @@ public:
     {
         namespace fs = std::filesystem;
 
-        const auto outside = [](const fs::path& relative)
-        {
-            return relative.empty() || *relative.begin() == "..";
-        };
+        const auto outside = [](const fs::path& relative) { return relative.empty() || *relative.begin() == ".."; };
 
         std::error_code ec;
         const fs::path root = fs::absolute(m_root_, ec).lexically_normal();
@@ -210,10 +213,8 @@ public:
      * @param out_full_path     On success: absolute path where the file should be written.
      * @param out_relative_path On success: normalised path relative to the uploads root.
      */
-    Status ValidateUploadTarget(const std::string& raw_relative_dir,
-                                const std::string& raw_filename,
-                                std::filesystem::path& out_full_path,
-                                std::filesystem::path& out_relative_path) const
+    Status ValidateUploadTarget(const std::string& raw_relative_dir, const std::string& raw_filename,
+                                std::filesystem::path& out_full_path, std::filesystem::path& out_relative_path) const
     {
         // ---- Filename ------------------------------------------------------
         std::string decoded_filename;
@@ -224,11 +225,9 @@ public:
             IDTX_LOG(IDTX_ERROR, "Unable to percent-decode filename: {}", raw_filename);
             return Status::InvalidEncoding;
         }
-        if (decoded_filename.empty()
-            || decoded_filename.find("..") != std::string::npos
-            || raw_filename.find("..") != std::string::npos
-            || decoded_filename.find('/') != std::string::npos
-            || decoded_filename.find('\\') != std::string::npos)
+        if (decoded_filename.empty() || decoded_filename.find("..") != std::string::npos ||
+            raw_filename.find("..") != std::string::npos || decoded_filename.find('/') != std::string::npos ||
+            decoded_filename.find('\\') != std::string::npos)
         {
             IDTX_LOG(IDTX_ERROR, "Invalid upload filename: {}", raw_filename);
             return Status::InvalidPath;
@@ -259,9 +258,8 @@ public:
         while (!decoded_dir.empty() && (decoded_dir.back() == '/' || decoded_dir.back() == '\\'))
             decoded_dir.pop_back();
 
-        if (decoded_dir.find("..") != std::string::npos
-            || raw_relative_dir.find("..") != std::string::npos
-            || decoded_dir.find('\\') != std::string::npos)
+        if (decoded_dir.find("..") != std::string::npos || raw_relative_dir.find("..") != std::string::npos ||
+            decoded_dir.find('\\') != std::string::npos)
         {
             IDTX_LOG(IDTX_ERROR, "Potential directory traversal in upload dir: {}", raw_relative_dir);
             return Status::InvalidPath;
@@ -278,28 +276,27 @@ public:
 
         // ---- Compose & re-anchor under the uploads root --------------------
         std::filesystem::path root(m_root_);
-        std::filesystem::path relative = decoded_dir.empty()
-            ? std::filesystem::path(decoded_filename)
-            : (std::filesystem::path(decoded_dir) / decoded_filename);
+        std::filesystem::path relative = decoded_dir.empty() ? std::filesystem::path(decoded_filename)
+                                                             : (std::filesystem::path(decoded_dir) / decoded_filename);
 
         std::filesystem::path candidate = (root / relative).lexically_normal();
 
         // Belt-and-braces: the normalised path must still start with the
         // (normalised) root and must not contain any parent-dir component.
         std::filesystem::path normalised_root = root.lexically_normal();
-        auto mismatch_it = std::mismatch(normalised_root.begin(), normalised_root.end(),
-                                         candidate.begin(), candidate.end());
+        auto mismatch_it =
+            std::mismatch(normalised_root.begin(), normalised_root.end(), candidate.begin(), candidate.end());
         if (mismatch_it.first != normalised_root.end())
         {
             IDTX_LOG(IDTX_ERROR, "Composed upload path escapes root: {}", candidate.string());
             return Status::OutsideRoot;
         }
-        for (const auto& part : relative)
+        for (const auto& part: relative)
         {
             if (part == "..") return Status::OutsideRoot;
         }
 
-        out_full_path     = candidate;
+        out_full_path = candidate;
         out_relative_path = relative;
         return Status::Ok;
     }
@@ -324,14 +321,13 @@ public:
         if (ec)
         {
             const Status s = ClassifyFilesystemError(ec);
-            IDTX_LOG(IDTX_ERROR, "Failed to create uploads root '{}': {} ({})",
-                     m_root_, ec.message(), StatusToString(s));
+            IDTX_LOG(IDTX_ERROR, "Failed to create uploads root '{}': {} ({})", m_root_, ec.message(),
+                     StatusToString(s));
             return s;
         }
 
         // Probe writability by creating (and removing) a temporary marker.
-        const std::filesystem::path probe =
-            std::filesystem::path(m_root_) / ".idtx-write-test";
+        const std::filesystem::path probe = std::filesystem::path(m_root_) / ".idtx-write-test";
         {
             std::error_code probe_ec;
             std::filesystem::remove(probe, probe_ec); // best-effort pre-clean
@@ -340,9 +336,7 @@ public:
         if (!test)
         {
             ec = std::make_error_code(std::errc::permission_denied);
-            IDTX_LOG(IDTX_ERROR,
-                     "Uploads root '{}' exists but is not writable by this process.",
-                     m_root_);
+            IDTX_LOG(IDTX_ERROR, "Uploads root '{}' exists but is not writable by this process.", m_root_);
             return Status::PermissionDenied;
         }
         test.close();
@@ -359,15 +353,14 @@ public:
      *        subdirectory. Follows the same "canonicalise the parent" pattern
      *        that @c ValidateUploadTarget applies for files.
      */
-    Status EnsureDirectoryInsideRoot(const std::filesystem::path& dir,
-                                     std::error_code& ec) const
+    Status EnsureDirectoryInsideRoot(const std::filesystem::path& dir, std::error_code& ec) const
     {
         std::filesystem::create_directories(dir, ec);
         if (ec)
         {
             const Status s = ClassifyFilesystemError(ec);
-            IDTX_LOG(IDTX_ERROR, "Failed to create directory '{}': {} ({})",
-                     dir.string(), ec.message(), StatusToString(s));
+            IDTX_LOG(IDTX_ERROR, "Failed to create directory '{}': {} ({})", dir.string(), ec.message(),
+                     StatusToString(s));
             return s;
         }
 
@@ -375,8 +368,8 @@ public:
         if (ec)
         {
             const Status s = ClassifyFilesystemError(ec);
-            IDTX_LOG(IDTX_ERROR, "Uploads root '{}' is not accessible: {} ({})",
-                     m_root_, ec.message(), StatusToString(s));
+            IDTX_LOG(IDTX_ERROR, "Uploads root '{}' is not accessible: {} ({})", m_root_, ec.message(),
+                     StatusToString(s));
             return s;
         }
 
@@ -384,17 +377,16 @@ public:
         if (ec)
         {
             const Status s = ClassifyFilesystemError(ec);
-            IDTX_LOG(IDTX_ERROR, "Directory '{}' is not accessible: {} ({})",
-                     dir.string(), ec.message(), StatusToString(s));
+            IDTX_LOG(IDTX_ERROR, "Directory '{}' is not accessible: {} ({})", dir.string(), ec.message(),
+                     StatusToString(s));
             return s;
         }
 
-        auto mismatch_it = std::mismatch(canonical_root.begin(), canonical_root.end(),
-                                         canonical_dir.begin(), canonical_dir.end());
+        auto mismatch_it =
+            std::mismatch(canonical_root.begin(), canonical_root.end(), canonical_dir.begin(), canonical_dir.end());
         if (mismatch_it.first != canonical_root.end())
         {
-            IDTX_LOG(IDTX_ERROR, "Directory escapes root after canonicalisation: {}",
-                     canonical_dir.string());
+            IDTX_LOG(IDTX_ERROR, "Directory escapes root after canonicalisation: {}", canonical_dir.string());
             return Status::OutsideRoot;
         }
         return Status::Ok;
@@ -405,10 +397,8 @@ public:
      */
     static bool IsUsdFilename(const std::string& filename) noexcept
     {
-        return filename.ends_with(".usd")
-            || filename.ends_with(".usda")
-            || filename.ends_with(".usdc")
-            || filename.ends_with(".usdz");
+        return filename.ends_with(".usd") || filename.ends_with(".usda") || filename.ends_with(".usdc") ||
+               filename.ends_with(".usdz");
     }
 
     /**
@@ -416,9 +406,7 @@ public:
      *        Mirrors the behaviour of the helper that previously lived inside
      *        FileServingController.cpp.
      */
-    static bool PercentDecode(const std::string& in,
-                              std::string& out,
-                              bool decode_plus_as_space = false,
+    static bool PercentDecode(const std::string& in, std::string& out, bool decode_plus_as_space = false,
                               bool reject_encoded_slash = false)
     {
         auto hex = [](char c) -> int {
@@ -467,13 +455,12 @@ public:
         static constexpr char kHex[] = "0123456789ABCDEF";
         std::string out;
         out.reserve(path.size());
-        for (const char c : path)
+        for (const char c: path)
         {
             const auto byte = static_cast<unsigned char>(c);
-            const bool keep = (byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z')
-                           || (byte >= '0' && byte <= '9')
-                           || byte == '-' || byte == '.' || byte == '_' || byte == '~'
-                           || byte == '/';
+            const bool keep = (byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z') ||
+                              (byte >= '0' && byte <= '9') || byte == '-' || byte == '.' || byte == '_' ||
+                              byte == '~' || byte == '/';
             if (keep)
             {
                 out.push_back(c);
@@ -492,18 +479,25 @@ public:
     {
         switch (s)
         {
-            case Status::Ok:               return "Ok";
-            case Status::InvalidEncoding:  return "InvalidEncoding";
-            case Status::InvalidPath:      return "InvalidPath";
-            case Status::NotFound:         return "NotFound";
-            case Status::NotAUsdFile:      return "NotAUsdFile";
-            case Status::OutsideRoot:      return "OutsideRoot";
-            case Status::PermissionDenied: return "PermissionDenied";
+        case Status::Ok:
+            return "Ok";
+        case Status::InvalidEncoding:
+            return "InvalidEncoding";
+        case Status::InvalidPath:
+            return "InvalidPath";
+        case Status::NotFound:
+            return "NotFound";
+        case Status::NotAUsdFile:
+            return "NotAUsdFile";
+        case Status::OutsideRoot:
+            return "OutsideRoot";
+        case Status::PermissionDenied:
+            return "PermissionDenied";
         }
         return "Unknown";
     }
 
-private:
+  private:
     /**
      * @brief Map a filesystem @c std::error_code onto the locator's @c Status.
      *        Permission-related errors get their own status so callers can log
@@ -512,9 +506,8 @@ private:
      */
     static Status ClassifyFilesystemError(const std::error_code& ec) noexcept
     {
-        if (ec == std::errc::permission_denied
-            || ec == std::errc::operation_not_permitted
-            || ec == std::errc::read_only_file_system)
+        if (ec == std::errc::permission_denied || ec == std::errc::operation_not_permitted ||
+            ec == std::errc::read_only_file_system)
         {
             return Status::PermissionDenied;
         }

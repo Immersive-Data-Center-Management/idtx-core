@@ -11,8 +11,7 @@ WorkerExecutor::WorkerExecutor(const std::size_t worker_count)
 {
     if (worker_count == 0)
     {
-        throw std::invalid_argument(
-            "WorkerExecutor requires at least one worker.");
+        throw std::invalid_argument("WorkerExecutor requires at least one worker.");
     }
 
     workers_.reserve(worker_count);
@@ -21,11 +20,7 @@ WorkerExecutor::WorkerExecutor(const std::size_t worker_count)
     {
         for (std::size_t index = 0; index < worker_count; ++index)
         {
-            workers_.emplace_back(
-                [this]
-                {
-                    WorkerLoop();
-                });
+            workers_.emplace_back([this] { WorkerLoop(); });
         }
     }
     catch (...)
@@ -77,7 +72,7 @@ void WorkerExecutor::Stop() noexcept
 
     work_available_.notify_all();
 
-    for (std::thread& worker : workers_)
+    for (std::thread& worker: workers_)
     {
         if (worker.joinable())
         {
@@ -100,12 +95,7 @@ void WorkerExecutor::WorkerLoop() noexcept
         {
             std::unique_lock lock(mutex_);
 
-            work_available_.wait(
-                lock,
-                [this]
-                {
-                    return stopping_ || !tasks_.empty();
-                });
+            work_available_.wait(lock, [this] { return stopping_ || !tasks_.empty(); });
 
             if (tasks_.empty())
             {

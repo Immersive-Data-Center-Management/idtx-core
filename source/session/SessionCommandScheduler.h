@@ -59,14 +59,13 @@ enum class CommandAdmissionStatus : std::uint8_t
  * gone or stopped when a drain has to be scheduled, the drain runs inline on
  * the submitting thread instead - only happens during shutdown.
  */
-class SessionCommandScheduler final
-    : public std::enable_shared_from_this<SessionCommandScheduler>
+class SessionCommandScheduler final : public std::enable_shared_from_this<SessionCommandScheduler>
 {
-public:
-    static constexpr std::size_t kMailboxCapacity         = 1024;
+  public:
+    static constexpr std::size_t kMailboxCapacity = 1024;
     static constexpr std::size_t kPriorityMailboxCapacity = 128;
-    static constexpr std::size_t kMaxCommandsPerDrain     = 64;
-    static constexpr std::size_t kHeadPublicationRetries  = 16;
+    static constexpr std::size_t kMaxCommandsPerDrain = 64;
+    static constexpr std::size_t kHeadPublicationRetries = 16;
 
     using CommandHandler = std::function<void(SessionCommand&&)>;
 
@@ -77,16 +76,15 @@ public:
      *                        expected to log its own failures.
      */
     [[nodiscard]]
-    static std::shared_ptr<SessionCommandScheduler> Create(
-        std::weak_ptr<idtx::concurrency::WorkerExecutor> executor,
-        CommandHandler                                   command_handler);
+    static std::shared_ptr<SessionCommandScheduler> Create(std::weak_ptr<idtx::concurrency::WorkerExecutor> executor,
+                                                           CommandHandler command_handler);
 
     ~SessionCommandScheduler() = default;
 
-    SessionCommandScheduler(const SessionCommandScheduler&)            = delete;
+    SessionCommandScheduler(const SessionCommandScheduler&) = delete;
     SessionCommandScheduler& operator=(const SessionCommandScheduler&) = delete;
 
-    SessionCommandScheduler(SessionCommandScheduler&&)            = delete;
+    SessionCommandScheduler(SessionCommandScheduler&&) = delete;
     SessionCommandScheduler& operator=(SessionCommandScheduler&&) = delete;
 
     /**
@@ -163,20 +161,18 @@ public:
     [[nodiscard]]
     std::size_t ApproximatePendingCount() const noexcept;
 
-private:
+  private:
     struct PrivateTag
     {
     };
 
-public:
-    SessionCommandScheduler(PrivateTag,
-                            std::weak_ptr<idtx::concurrency::WorkerExecutor> executor,
-                            CommandHandler                                   command_handler);
+  public:
+    SessionCommandScheduler(PrivateTag, std::weak_ptr<idtx::concurrency::WorkerExecutor> executor,
+                            CommandHandler command_handler);
 
-private:
-    template<std::size_t Capacity>
-    CommandAdmissionStatus Submit(BoundedMpscMailbox<SessionCommand, Capacity>& mailbox,
-                                  SessionCommand&&                              command);
+  private:
+    template <std::size_t Capacity>
+    CommandAdmissionStatus Submit(BoundedMpscMailbox<SessionCommand, Capacity>& mailbox, SessionCommand&& command);
 
     void ScheduleDrainIfRequired();
     void RunDrainTask() noexcept;
@@ -187,11 +183,11 @@ private:
     [[nodiscard]] bool DrainBatch() noexcept;
     void ReleasePending() noexcept;
 
-    BoundedMpscMailbox<SessionCommand, kMailboxCapacity>         mailbox_;
+    BoundedMpscMailbox<SessionCommand, kMailboxCapacity> mailbox_;
     BoundedMpscMailbox<SessionCommand, kPriorityMailboxCapacity> priority_mailbox_;
 
     std::weak_ptr<idtx::concurrency::WorkerExecutor> executor_;
-    CommandHandler                                   command_handler_;
+    CommandHandler command_handler_;
 
     // Counts submissions that have entered TrySubmit() but have not yet been
     // processed or rejected, in both mailboxes. It is incremented before the

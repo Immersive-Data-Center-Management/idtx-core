@@ -42,8 +42,7 @@ std::string ReferencePathResolver::ToAnchoredRelative(const fs::path& target, co
     return s;
 }
 
-std::string ReferencePathResolver::JoinAssetAndPrim(const std::string& asset_path,
-                                                    const pxr::SdfPath& prim_path)
+std::string ReferencePathResolver::JoinAssetAndPrim(const std::string& asset_path, const pxr::SdfPath& prim_path)
 {
     if (prim_path.IsEmpty()) return asset_path;
     return asset_path + "<" + prim_path.GetString() + ">";
@@ -57,11 +56,9 @@ bool ReferencePathResolver::IsUnderRoot(const fs::path& target, const fs::path& 
     return !rel.empty() && *rel.begin() != "..";
 }
 
-ReferencePathResolver::Status ReferencePathResolver::Resolve(
-    const std::string& reference_path,
-    const fs::path& uploads_root,
-    const pxr::SdfLayerHandle& root_layer,
-    Resolved& out)
+ReferencePathResolver::Status ReferencePathResolver::Resolve(const std::string& reference_path,
+                                                             const fs::path& uploads_root,
+                                                             const pxr::SdfLayerHandle& root_layer, Resolved& out)
 {
     if (!root_layer)
     {
@@ -126,7 +123,7 @@ ReferencePathResolver::Status ReferencePathResolver::Resolve(
         return Status::SearchPathRejected;
     }
 
-    const fs::path target_abs  = Normalise(target);
+    const fs::path target_abs = Normalise(target);
 
     // ---- Escape guard: the resolved target must stay under the uploads root.
     // Checked on the resolved target (not the authored string, which legitimately
@@ -146,8 +143,8 @@ ReferencePathResolver::Status ReferencePathResolver::Resolve(
     const pxr::SdfLayerRefPtr layer = pxr::SdfLayer::FindOrOpen(target_abs.generic_string());
     if (!layer)
     {
-        IDTX_LOG(IDTX_WARN, "reference_path '{}' is not an accessible USD layer ('{}').",
-                 asset_str, target_abs.string());
+        IDTX_LOG(IDTX_WARN, "reference_path '{}' is not an accessible USD layer ('{}').", asset_str,
+                 target_abs.string());
         return Status::LayerUnreadable;
     }
 
@@ -156,8 +153,7 @@ ReferencePathResolver::Status ReferencePathResolver::Resolve(
     // identifier match is an exact self-reference (no path-string normalisation).
     if (layer->GetIdentifier() == root_layer->GetIdentifier())
     {
-        IDTX_LOG(IDTX_WARN, "reference_path '{}' targets the session's own root layer; rejecting.",
-                 asset_str);
+        IDTX_LOG(IDTX_WARN, "reference_path '{}' targets the session's own root layer; rejecting.", asset_str);
         return Status::SelfReference;
     }
 
@@ -170,8 +166,7 @@ ReferencePathResolver::Status ReferencePathResolver::Resolve(
         target_prim = layer->GetDefaultPrimAsPath();
         if (target_prim.IsEmpty())
         {
-            IDTX_LOG(IDTX_WARN,
-                     "reference_path '{}' omits a <prim> and layer '{}' has no usable defaultPrim.",
+            IDTX_LOG(IDTX_WARN, "reference_path '{}' omits a <prim> and layer '{}' has no usable defaultPrim.",
                      asset_str, target_abs.string());
             return Status::NoDefaultPrim;
         }
@@ -184,8 +179,8 @@ ReferencePathResolver::Status ReferencePathResolver::Resolve(
     // prim exists solely through the referenced layer's own composition.
     if (!layer->GetPrimAtPath(target_prim))
     {
-        IDTX_LOG(IDTX_WARN, "reference_path '{}' target prim '{}' does not exist in layer '{}'.",
-                 asset_str, target_prim.GetString(), target_abs.string());
+        IDTX_LOG(IDTX_WARN, "reference_path '{}' target prim '{}' does not exist in layer '{}'.", asset_str,
+                 target_prim.GetString(), target_abs.string());
         return Status::PrimNotFound;
     }
 
@@ -203,7 +198,7 @@ ReferencePathResolver::Status ReferencePathResolver::Resolve(
     // path does not exist and would otherwise silently become an empty asset path
     // (a USD internal reference) instead of a valid external arc.
     out.authored_asset = target_abs.generic_string();
-    out.prim_path      = prim_path;
+    out.prim_path = prim_path;
     out.broadcast_path = JoinAssetAndPrim(ToAnchoredRelative(target_abs, root_dir), prim_path);
     return Status::Ok;
 }
@@ -221,15 +216,24 @@ const char* ReferencePathResolver::StatusToString(Status s) noexcept
 {
     switch (s)
     {
-        case Status::Ok:                 return "Ok";
-        case Status::EmptyPath:          return "EmptyPath";
-        case Status::SearchPathRejected: return "SearchPathRejected";
-        case Status::InvalidPrimPath:    return "InvalidPrimPath";
-        case Status::OutsideRoot:        return "OutsideRoot";
-        case Status::LayerUnreadable:    return "LayerUnreadable";
-        case Status::SelfReference:      return "SelfReference";
-        case Status::NoDefaultPrim:      return "NoDefaultPrim";
-        case Status::PrimNotFound:       return "PrimNotFound";
+    case Status::Ok:
+        return "Ok";
+    case Status::EmptyPath:
+        return "EmptyPath";
+    case Status::SearchPathRejected:
+        return "SearchPathRejected";
+    case Status::InvalidPrimPath:
+        return "InvalidPrimPath";
+    case Status::OutsideRoot:
+        return "OutsideRoot";
+    case Status::LayerUnreadable:
+        return "LayerUnreadable";
+    case Status::SelfReference:
+        return "SelfReference";
+    case Status::NoDefaultPrim:
+        return "NoDefaultPrim";
+    case Status::PrimNotFound:
+        return "PrimNotFound";
     }
     return "Unknown";
 }

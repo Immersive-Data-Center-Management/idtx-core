@@ -2,7 +2,8 @@
 
 using namespace idtx::http;
 
-Response HttpClient::get(const std::string& url, std::int32_t timeout_ms, const cpr::Header& headers, const std::optional<std::string>& user_agent)
+Response HttpClient::get(const std::string& url, std::int32_t timeout_ms, const cpr::Header& headers,
+                         const std::optional<std::string>& user_agent)
 {
     cpr::Session session;
     session.SetUrl(cpr::Url{url});
@@ -36,7 +37,7 @@ Response HttpClient::get(const std::string& url, std::int32_t timeout_ms, const 
 }
 
 Response HttpClient::post(const std::string& url, const cpr::Payload& payload, const cpr::Header& headers,
-                            const std::optional<std::string>& user_agent, std::int32_t timeout_ms)
+                          const std::optional<std::string>& user_agent, std::int32_t timeout_ms)
 {
     cpr::Session session;
     session.SetUrl(cpr::Url{url});

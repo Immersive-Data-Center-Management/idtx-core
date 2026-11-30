@@ -52,10 +52,10 @@ namespace idtx::concurrency
  */
 class SharedLayerLock final
 {
-public:
+  public:
     SharedLayerLock() = default;
 
-    SharedLayerLock(const SharedLayerLock&)            = delete;
+    SharedLayerLock(const SharedLayerLock&) = delete;
     SharedLayerLock& operator=(const SharedLayerLock&) = delete;
 
     void lock_shared()
@@ -124,8 +124,7 @@ public:
     {
         if (t_depth_ != 0)
         {
-            throw std::logic_error(
-                "SharedLayerLock: exclusive request from a thread that already holds the lock");
+            throw std::logic_error("SharedLayerLock: exclusive request from a thread that already holds the lock");
         }
 
         // Counted before waiting, so try_lock_shared_or_notify() defers from
@@ -139,13 +138,13 @@ public:
         // blocking readers that arrive in the meantime.
         std::lock_guard turnstile(m_turnstile_);
         m_rw_.lock();
-        t_depth_     = 1;
+        t_depth_ = 1;
         t_exclusive_ = true;
     }
 
     void unlock()
     {
-        t_depth_     = 0;
+        t_depth_ = 0;
         t_exclusive_ = false;
         m_rw_.unlock();
 
@@ -154,7 +153,7 @@ public:
             std::lock_guard waiters(m_waiters_mutex_);
             if (--m_writers_ == 0) released.swap(m_waiters_);
         }
-        for (auto& callback : released)
+        for (auto& callback: released)
         {
             if (callback) callback();
         }
@@ -167,21 +166,21 @@ public:
         return t_exclusive_;
     }
 
-private:
-    std::mutex        m_turnstile_;
+  private:
+    std::mutex m_turnstile_;
     std::shared_mutex m_rw_;
 
     // Writers holding or waiting for the lock, and the callbacks of
     // try_lock_shared_or_notify() calls that found one. Both under
     // m_waiters_mutex_, so a callback registered while a writer is counted is
     // always collected by that writer's unlock().
-    std::mutex                         m_waiters_mutex_;
-    std::size_t                        m_writers_ = 0;
+    std::mutex m_waiters_mutex_;
+    std::size_t m_writers_ = 0;
     std::vector<std::function<void()>> m_waiters_;
 
     // Per thread, not per instance: there is one instance, see SharedLayers().
-    static inline thread_local std::size_t t_depth_     = 0;
-    static inline thread_local bool        t_exclusive_ = false;
+    static inline thread_local std::size_t t_depth_ = 0;
+    static inline thread_local bool t_exclusive_ = false;
 };
 
 /// The single lock guarding all layers in the process-wide SdfLayer registry.

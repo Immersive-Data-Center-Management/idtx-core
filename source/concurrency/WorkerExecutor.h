@@ -32,7 +32,7 @@ namespace idtx::concurrency
  */
 class WorkerExecutor final
 {
-public:
+  public:
     using Task = std::function<void()>;
 
     /**
@@ -69,14 +69,14 @@ public:
     [[nodiscard]]
     std::size_t WorkerCount() const noexcept;
 
-private:
+  private:
     void WorkerLoop() noexcept;
 
-    mutable std::mutex       mutex_;
-    std::condition_variable  work_available_;
-    std::deque<Task>         tasks_;
+    mutable std::mutex mutex_;
+    std::condition_variable work_available_;
+    std::deque<Task> tasks_;
     std::vector<std::thread> workers_;
-    std::size_t              worker_count_{0};
+    std::size_t worker_count_{0};
 
     bool stopping_{false};
 };

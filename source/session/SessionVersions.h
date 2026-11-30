@@ -57,11 +57,9 @@ enum class UpdateBaseStatus : std::uint8_t
  */
 class SessionVersions
 {
-public:
+  public:
     [[nodiscard]]
-    UpdateBaseStatus CheckUpdate(ConnectionId       sender,
-                                 const std::string& prim_path,
-                                 std::uint64_t      base) const;
+    UpdateBaseStatus CheckUpdate(ConnectionId sender, const std::string& prim_path, std::uint64_t base) const;
 
     /**
      * @brief Record that @p prim_path changed with version @p seq.
@@ -80,11 +78,11 @@ public:
      */
     void RecordCorrection(ConnectionId connection, const std::string& prim_path, std::uint64_t seq);
 
-private:
+  private:
     struct PrimVersion
     {
         std::uint64_t last_change_seq = 0;
-        ConnectionId  last_writer     = 0;
+        ConnectionId last_writer = 0;
         // last_change_seq before last_writer's current run of consecutive
         // changes, i.e. the latest change last_writer did not make.
         std::uint64_t foreign_before_run = 0;
@@ -92,12 +90,12 @@ private:
 
     struct ConnectionVersions
     {
-        std::uint64_t                                  max_sent_seq = 0;
+        std::uint64_t max_sent_seq = 0;
         std::unordered_map<std::string, std::uint64_t> correction_seq;
     };
 
-    mutable std::mutex                                 mutex_;
-    std::unordered_map<std::string, PrimVersion>       prims_;
+    mutable std::mutex mutex_;
+    std::unordered_map<std::string, PrimVersion> prims_;
     std::unordered_map<ConnectionId, ConnectionVersions> connections_;
 };
 

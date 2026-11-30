@@ -53,12 +53,16 @@ enum class CommitStatus
     // render). Its outcome is not reported to the caller; retrying is not
     // needed.
     Pending,
+    SourceConflict,
+    InvalidRequest,
 };
 
 struct CommitResult
 {
     CommitStatus status = CommitStatus::WriteFailed;
-    std::string  error;
+    std::string error;
+    std::uint64_t durable_seq = 0;
+    std::string source_revision;
 };
 
 /** @brief Apply one TransformUpdate received from a websocket client. */
@@ -77,24 +81,21 @@ struct TransformCommand
     // update. The update is rejected if it was made on an outdated state.
     std::uint64_t base_seq{};
 
-    std::chrono::steady_clock::time_point received_at{
-        std::chrono::steady_clock::now()};
+    std::chrono::steady_clock::time_point received_at{std::chrono::steady_clock::now()};
 
-    TransformCommand(std::unique_ptr<const idtxcore::TransformUpdate> update_value,
-                     ConnectionId                                     origin_value,
-                     std::uint64_t                                    request_id_value,
-                     std::uint64_t                                    base_seq_value) noexcept
-        : update(std::move(update_value))
-        , origin(origin_value)
-        , request_id(request_id_value)
-        , base_seq(base_seq_value)
+    TransformCommand(std::unique_ptr<const idtxcore::TransformUpdate> update_value, ConnectionId origin_value,
+                     std::uint64_t request_id_value, std::uint64_t base_seq_value) noexcept
+        : update(std::move(update_value)),
+          origin(origin_value),
+          request_id(request_id_value),
+          base_seq(base_seq_value)
     {
     }
 
-    TransformCommand(TransformCommand&&) noexcept            = default;
+    TransformCommand(TransformCommand&&) noexcept = default;
     TransformCommand& operator=(TransformCommand&&) noexcept = default;
 
-    TransformCommand(const TransformCommand&)            = delete;
+    TransformCommand(const TransformCommand&) = delete;
     TransformCommand& operator=(const TransformCommand&) = delete;
 
     ~TransformCommand() noexcept = default;
@@ -139,22 +140,20 @@ struct CreatePrimCommand
     // Client-assigned id echoed back in the Ack (0 if the client sent none).
     std::uint64_t request_id{};
 
-    std::chrono::steady_clock::time_point received_at{
-        std::chrono::steady_clock::now()};
+    std::chrono::steady_clock::time_point received_at{std::chrono::steady_clock::now()};
 
-    CreatePrimCommand(std::unique_ptr<const idtxcore::CreatePrimRequest> request_value,
-                      ConnectionId                                       origin_value,
-                      std::uint64_t                                      request_id_value) noexcept
-        : request(std::move(request_value))
-        , origin(origin_value)
-        , request_id(request_id_value)
+    CreatePrimCommand(std::unique_ptr<const idtxcore::CreatePrimRequest> request_value, ConnectionId origin_value,
+                      std::uint64_t request_id_value) noexcept
+        : request(std::move(request_value)),
+          origin(origin_value),
+          request_id(request_id_value)
     {
     }
 
-    CreatePrimCommand(CreatePrimCommand&&) noexcept            = default;
+    CreatePrimCommand(CreatePrimCommand&&) noexcept = default;
     CreatePrimCommand& operator=(CreatePrimCommand&&) noexcept = default;
 
-    CreatePrimCommand(const CreatePrimCommand&)            = delete;
+    CreatePrimCommand(const CreatePrimCommand&) = delete;
     CreatePrimCommand& operator=(const CreatePrimCommand&) = delete;
 
     ~CreatePrimCommand() noexcept = default;
@@ -181,8 +180,8 @@ struct CreatePrimCommand
  */
 struct SetPrimActiveCommand
 {
-    std::string  prim_path;
-    bool         active{false};
+    std::string prim_path;
+    bool active{false};
 
     // Connection that sent the request; it receives the Ack and, like every
     // other client, the broadcast.
@@ -191,8 +190,7 @@ struct SetPrimActiveCommand
     // Client-assigned id echoed back in the Ack (0 if the client sent none).
     std::uint64_t request_id{};
 
-    std::chrono::steady_clock::time_point received_at{
-        std::chrono::steady_clock::now()};
+    std::chrono::steady_clock::time_point received_at{std::chrono::steady_clock::now()};
 };
 
 /**
@@ -218,12 +216,15 @@ struct SetPrimAttributesCommand
     // Client-assigned id echoed back in the Ack (0 if the client sent none).
     std::uint64_t request_id{};
 
-    std::chrono::steady_clock::time_point received_at{
-        std::chrono::steady_clock::now()};
+    std::chrono::steady_clock::time_point received_at{std::chrono::steady_clock::now()};
 
-    SetPrimAttributesCommand(std::unique_ptr<const idtxcore::SetPrimAttributesRequest> r,
-                             ConnectionId o, std::uint64_t id) noexcept
-        : request(std::move(r)), origin(o), request_id(id) {}
+    SetPrimAttributesCommand(std::unique_ptr<const idtxcore::SetPrimAttributesRequest> r, ConnectionId o,
+                             std::uint64_t id) noexcept
+        : request(std::move(r)),
+          origin(o),
+          request_id(id)
+    {
+    }
     SetPrimAttributesCommand(SetPrimAttributesCommand&&) noexcept = default;
     SetPrimAttributesCommand& operator=(SetPrimAttributesCommand&&) noexcept = default;
     SetPrimAttributesCommand(const SetPrimAttributesCommand&) = delete;
@@ -241,6 +242,7 @@ struct SetPrimAttributesCommand
 struct CommitCommand
 {
     std::promise<CommitResult> result;
+    std::string expected_revision;
 
     // Keeps the manager's single commit slot taken from submission until the
     // reload of the written file has finished, wherever the commit ends:
@@ -251,6 +253,8 @@ struct CommitCommand
 /** @brief Save the session layer to its sidecar file if it is dirty. */
 struct FlushCommand
 {
+    // A REST checkpoint supplies a result; periodic flushes leave this empty.
+    std::shared_ptr<std::promise<CommitResult>> result;
 };
 
 /**
@@ -281,19 +285,12 @@ struct PendingCorrection
  */
 struct CorrectionCommand
 {
-    ConnectionId                       connection{};
+    ConnectionId connection{};
     std::shared_ptr<PendingCorrection> request;
 };
 
-using SessionCommand = std::variant<
-    TransformCommand,
-    SnapshotCommand,
-    CreatePrimCommand,
-    SetPrimActiveCommand,
-    SetPrimAttributesCommand,
-    CommitCommand,
-    FlushCommand,
-    CorrectionCommand>;
+using SessionCommand = std::variant<TransformCommand, SnapshotCommand, CreatePrimCommand, SetPrimActiveCommand,
+                                    SetPrimAttributesCommand, CommitCommand, FlushCommand, CorrectionCommand>;
 
 static_assert(std::is_nothrow_move_constructible_v<SessionCommand>);
 static_assert(std::is_nothrow_destructible_v<SessionCommand>);

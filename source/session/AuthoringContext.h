@@ -59,11 +59,13 @@ struct AuthoringContext
     // session means its cached layer list was out of date.
     const std::vector<const Session*>* paused = nullptr;
 
+    // Preserved through notices and canonical result broadcasts.
+    std::uint64_t request_id = 0;
+
     [[nodiscard]]
     bool IsPaused(const Session* candidate) const noexcept
     {
-        return paused
-            && std::find(paused->begin(), paused->end(), candidate) != paused->end();
+        return paused && std::find(paused->begin(), paused->end(), candidate) != paused->end();
     }
 };
 
@@ -81,7 +83,7 @@ inline const AuthoringContext& CurrentAuthoringContext() noexcept
 /// Sets the context for its lifetime and restores the previous one.
 class AuthoringScope final
 {
-public:
+  public:
     explicit AuthoringScope(const AuthoringContext& context) noexcept
         : m_previous_(detail::t_authoring_context)
     {
@@ -93,10 +95,10 @@ public:
         detail::t_authoring_context = m_previous_;
     }
 
-    AuthoringScope(const AuthoringScope&)            = delete;
+    AuthoringScope(const AuthoringScope&) = delete;
     AuthoringScope& operator=(const AuthoringScope&) = delete;
 
-private:
+  private:
     AuthoringContext m_previous_;
 };
 

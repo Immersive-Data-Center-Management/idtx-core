@@ -9,19 +9,15 @@ namespace idtx::session
 {
 
 std::shared_ptr<SessionCommandScheduler> SessionCommandScheduler::Create(
-    std::weak_ptr<idtx::concurrency::WorkerExecutor> executor,
-    CommandHandler                                   command_handler)
+    std::weak_ptr<idtx::concurrency::WorkerExecutor> executor, CommandHandler command_handler)
 {
-    return std::make_shared<SessionCommandScheduler>(
-        PrivateTag{}, std::move(executor), std::move(command_handler));
+    return std::make_shared<SessionCommandScheduler>(PrivateTag{}, std::move(executor), std::move(command_handler));
 }
 
-SessionCommandScheduler::SessionCommandScheduler(
-    PrivateTag,
-    std::weak_ptr<idtx::concurrency::WorkerExecutor> executor,
-    CommandHandler                                   command_handler)
-    : executor_(std::move(executor))
-    , command_handler_(std::move(command_handler))
+SessionCommandScheduler::SessionCommandScheduler(PrivateTag, std::weak_ptr<idtx::concurrency::WorkerExecutor> executor,
+                                                 CommandHandler command_handler)
+    : executor_(std::move(executor)),
+      command_handler_(std::move(command_handler))
 {
 }
 
@@ -35,10 +31,9 @@ CommandAdmissionStatus SessionCommandScheduler::TrySubmitPriority(SessionCommand
     return Submit(priority_mailbox_, std::move(command));
 }
 
-template<std::size_t Capacity>
-CommandAdmissionStatus SessionCommandScheduler::Submit(
-    BoundedMpscMailbox<SessionCommand, Capacity>& mailbox,
-    SessionCommand&&                              command)
+template <std::size_t Capacity>
+CommandAdmissionStatus SessionCommandScheduler::Submit(BoundedMpscMailbox<SessionCommand, Capacity>& mailbox,
+                                                       SessionCommand&& command)
 {
     // Announce the submission before checking admission. Together with the
     // sequentially consistent operations in CloseAdmission() and WaitIdle()
@@ -161,7 +156,7 @@ void SessionCommandScheduler::RunDrainTask() noexcept
 bool SessionCommandScheduler::DrainBatch() noexcept
 {
     std::size_t processed = 0;
-    std::size_t retries   = 0;
+    std::size_t retries = 0;
 
     while (processed < kMaxCommandsPerDrain)
     {

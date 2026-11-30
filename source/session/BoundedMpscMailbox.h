@@ -19,11 +19,9 @@ namespace idtx::session
  * Values must be movable without throwing because the consumer moves values
  * out of mailbox storage. Values must also be destructible without throwing.
  */
-template<typename T>
+template <typename T>
 concept MailboxValue =
-    std::move_constructible<T> &&
-    std::is_nothrow_move_constructible_v<T> &&
-    std::is_nothrow_destructible_v<T>;
+    std::move_constructible<T> && std::is_nothrow_move_constructible_v<T> && std::is_nothrow_destructible_v<T>;
 
 /**
  * @brief Requirements for the fixed mailbox capacity.
@@ -31,10 +29,8 @@ concept MailboxValue =
  * A power-of-two capacity allows slot selection through a bit mask instead
  * of a modulo operation.
  */
-template<std::size_t Capacity>
-concept ValidMailboxCapacity =
-    Capacity >= 2 &&
-    std::has_single_bit(Capacity);
+template <std::size_t Capacity>
+concept ValidMailboxCapacity = Capacity >= 2 && std::has_single_bit(Capacity);
 
 /**
  * @brief Fixed-capacity, lock-free, multiple-producer single-consumer mailbox.
@@ -60,11 +56,11 @@ concept ValidMailboxCapacity =
  * @tparam T        Type stored in the mailbox.
  * @tparam Capacity Maximum number of values stored simultaneously.
  */
-template<MailboxValue T, std::size_t Capacity>
-requires ValidMailboxCapacity<Capacity>
+template <MailboxValue T, std::size_t Capacity>
+    requires ValidMailboxCapacity<Capacity>
 class BoundedMpscMailbox final
 {
-private:
+  private:
     static constexpr std::size_t kIndexMask = Capacity - 1;
 
     /*
@@ -89,19 +85,17 @@ private:
         [[nodiscard]]
         T* Value() noexcept
         {
-            return std::launder(
-                reinterpret_cast<T*>(storage));
+            return std::launder(reinterpret_cast<T*>(storage));
         }
 
         [[nodiscard]]
         const T* Value() const noexcept
         {
-            return std::launder(
-                reinterpret_cast<const T*>(storage));
+            return std::launder(reinterpret_cast<const T*>(storage));
         }
     };
 
-public:
+  public:
     /**
      * @brief Constructs an empty mailbox.
      *
@@ -112,9 +106,7 @@ public:
     {
         for (std::size_t index = 0; index < Capacity; ++index)
         {
-            slots_[index].sequence.store(
-                index,
-                std::memory_order_relaxed);
+            slots_[index].sequence.store(index, std::memory_order_relaxed);
         }
     }
 
@@ -187,13 +179,12 @@ public:
      * @return true if the value was constructed and published, or false if the
      *         mailbox was full when the enqueue operation was attempted.
      */
-    template<typename... Args>
-    requires std::is_nothrow_constructible_v<T, Args...>
+    template <typename... Args>
+        requires std::is_nothrow_constructible_v<T, Args...>
     [[nodiscard]]
     bool TryEmplace(Args&&... args) noexcept
     {
-        std::size_t position =
-            enqueue_position_.load(std::memory_order_relaxed);
+        std::size_t position = enqueue_position_.load(std::memory_order_relaxed);
 
         Slot* slot = nullptr;
 
@@ -201,12 +192,10 @@ public:
         {
             slot = &slots_[position & kIndexMask];
 
-            const std::size_t sequence =
-                slot->sequence.load(std::memory_order_acquire);
+            const std::size_t sequence = slot->sequence.load(std::memory_order_acquire);
 
             const std::intptr_t difference =
-                static_cast<std::intptr_t>(sequence) -
-                static_cast<std::intptr_t>(position);
+                static_cast<std::intptr_t>(sequence) - static_cast<std::intptr_t>(position);
 
             if (difference == 0)
             {
@@ -217,11 +206,8 @@ public:
                  * this producer. No other producer can construct a value at
                  * this position for the current ring generation.
                  */
-                if (enqueue_position_.compare_exchange_weak(
-                        position,
-                        position + 1,
-                        std::memory_order_relaxed,
-                        std::memory_order_relaxed))
+                if (enqueue_position_.compare_exchange_weak(position, position + 1, std::memory_order_relaxed,
+                                                            std::memory_order_relaxed))
                 {
                     break;
                 }
@@ -248,8 +234,7 @@ public:
              * producer inspected the corresponding slot. Refresh the
              * position and retry.
              */
-            position =
-                enqueue_position_.load(std::memory_order_relaxed);
+            position = enqueue_position_.load(std::memory_order_relaxed);
         }
 
         /*
@@ -258,8 +243,7 @@ public:
          * The operation is guaranteed not to throw by the TryEmplace
          * constraint.
          */
-        ::new (static_cast<void*>(slot->storage))
-            T(std::forward<Args>(args)...);
+        ::new (static_cast<void*>(slot->storage)) T(std::forward<Args>(args)...);
 
         /*
          * Publish the fully constructed value.
@@ -268,9 +252,7 @@ public:
          * acquire-load synchronizes with this release-store and makes the
          * constructed value visible to the consumer.
          */
-        slot->sequence.store(
-            position + 1,
-            std::memory_order_release);
+        slot->sequence.store(position + 1, std::memory_order_release);
 
         return true;
     }
@@ -296,17 +278,14 @@ public:
     [[nodiscard]]
     std::optional<T> TryPop() noexcept
     {
-        const std::size_t position =
-            dequeue_position_.load(std::memory_order_relaxed);
+        const std::size_t position = dequeue_position_.load(std::memory_order_relaxed);
 
         Slot& slot = slots_[position & kIndexMask];
 
-        const std::size_t sequence =
-            slot.sequence.load(std::memory_order_acquire);
+        const std::size_t sequence = slot.sequence.load(std::memory_order_acquire);
 
         const std::intptr_t difference =
-            static_cast<std::intptr_t>(sequence) -
-            static_cast<std::intptr_t>(position + 1);
+            static_cast<std::intptr_t>(sequence) - static_cast<std::intptr_t>(position + 1);
 
         if (difference != 0)
         {
@@ -315,10 +294,7 @@ public:
 
         T* value = slot.Value();
 
-        std::optional<T> result{
-            std::in_place,
-            std::move(*value)
-        };
+        std::optional<T> result{std::in_place, std::move(*value)};
 
         value->~T();
 
@@ -328,13 +304,9 @@ public:
          * A producer performs an acquire-load of the sequence before
          * constructing another value in this storage.
          */
-        slot.sequence.store(
-            position + Capacity,
-            std::memory_order_release);
+        slot.sequence.store(position + Capacity, std::memory_order_release);
 
-        dequeue_position_.store(
-            position + 1,
-            std::memory_order_relaxed);
+        dequeue_position_.store(position + 1, std::memory_order_relaxed);
 
         return result;
     }
@@ -352,17 +324,13 @@ public:
     [[nodiscard]]
     std::size_t ApproximateSize() const noexcept
     {
-        const std::size_t enqueue =
-            enqueue_position_.load(std::memory_order_acquire);
+        const std::size_t enqueue = enqueue_position_.load(std::memory_order_acquire);
 
-        const std::size_t dequeue =
-            dequeue_position_.load(std::memory_order_acquire);
+        const std::size_t dequeue = dequeue_position_.load(std::memory_order_acquire);
 
         const std::size_t difference = enqueue - dequeue;
 
-        return difference < Capacity
-            ? difference
-            : Capacity;
+        return difference < Capacity ? difference : Capacity;
     }
 
     /**
@@ -376,8 +344,7 @@ public:
     [[nodiscard]]
     bool EmptyApproximate() const noexcept
     {
-        return enqueue_position_.load(std::memory_order_acquire) ==
-               dequeue_position_.load(std::memory_order_acquire);
+        return enqueue_position_.load(std::memory_order_acquire) == dequeue_position_.load(std::memory_order_acquire);
     }
 
     /**
@@ -389,7 +356,7 @@ public:
         return Capacity;
     }
 
-private:
+  private:
     /**
      * @brief Destroys all consecutively published values remaining at shutdown.
      *
@@ -401,17 +368,14 @@ private:
     {
         for (;;)
         {
-            const std::size_t position =
-                dequeue_position_.load(std::memory_order_relaxed);
+            const std::size_t position = dequeue_position_.load(std::memory_order_relaxed);
 
             Slot& slot = slots_[position & kIndexMask];
 
-            const std::size_t sequence =
-                slot.sequence.load(std::memory_order_relaxed);
+            const std::size_t sequence = slot.sequence.load(std::memory_order_relaxed);
 
             const std::intptr_t difference =
-                static_cast<std::intptr_t>(sequence) -
-                static_cast<std::intptr_t>(position + 1);
+                static_cast<std::intptr_t>(sequence) - static_cast<std::intptr_t>(position + 1);
 
             if (difference != 0)
             {
@@ -420,13 +384,9 @@ private:
 
             slot.Value()->~T();
 
-            slot.sequence.store(
-                position + Capacity,
-                std::memory_order_relaxed);
+            slot.sequence.store(position + Capacity, std::memory_order_relaxed);
 
-            dequeue_position_.store(
-                position + 1,
-                std::memory_order_relaxed);
+            dequeue_position_.store(position + 1, std::memory_order_relaxed);
         }
     }
 
@@ -437,8 +397,7 @@ private:
      *
      * Cache-line alignment reduces false sharing with the consumer position.
      */
-    alignas(kCacheLineSize)
-    std::atomic<std::size_t> enqueue_position_{0};
+    alignas(kCacheLineSize) std::atomic<std::size_t> enqueue_position_{0};
 
     /*
      * Written only by the single consumer.
@@ -446,8 +405,7 @@ private:
      * It remains atomic so ApproximateSize() and EmptyApproximate() may read
      * it from other threads without introducing a data race.
      */
-    alignas(kCacheLineSize)
-    std::atomic<std::size_t> dequeue_position_{0};
+    alignas(kCacheLineSize) std::atomic<std::size_t> dequeue_position_{0};
 };
 
 } // namespace idtx::session

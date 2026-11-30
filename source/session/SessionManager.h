@@ -58,8 +58,14 @@
 #include "dto/SessionDto.h"
 #include "utils/UsdFileLocator.h"
 
-namespace idtxcore { class TransformUpdate; }
-namespace idtx::concurrency { class WorkerExecutor; }
+namespace idtxcore
+{
+class TransformUpdate;
+}
+namespace idtx::concurrency
+{
+class WorkerExecutor;
+}
 
 namespace idtx
 {
@@ -70,15 +76,15 @@ class SessionManager
 {
     IDTX_LOG_CATEGORY("SessionManager")
 
-public:
+  public:
     /**
      * @brief Outcome of a session creation request.
      */
     enum class CreateStatus
     {
         Ok,
-        FileNotFound,       // path is invalid or file does not exist
-        StageOpenFailed     // path is fine, but UsdStage::Open returned null
+        FileNotFound,   // path is invalid or file does not exist
+        StageOpenFailed // path is fine, but UsdStage::Open returned null
     };
 
     /**
@@ -93,11 +99,10 @@ public:
      *        process their commands. Values below 1 are raised to 1.
      */
     explicit SessionManager(idtx::utils::UsdFileLocator file_locator,
-                            std::chrono::seconds idle_timeout = std::chrono::seconds{0},
-                            std::size_t worker_count = 1);
+                            std::chrono::seconds idle_timeout = std::chrono::seconds{0}, std::size_t worker_count = 1);
     ~SessionManager();
 
-    SessionManager(const SessionManager&)            = delete;
+    SessionManager(const SessionManager&) = delete;
     SessionManager& operator=(const SessionManager&) = delete;
 
     // ------------------------------------------------------------------
@@ -111,11 +116,10 @@ public:
      * @return The new Session on success, nullptr otherwise. Also returns
      *         the granular reason via @p out_status.
      */
-    std::shared_ptr<Session> Create(const std::string& usd_file,
-                                    idtx::dto::SessionMode mode,
-                                    std::string& out_error,
-                                    CreateStatus& out_status,
-                                    bool auto_commit = false);
+    std::shared_ptr<Session> Create(const std::string& usd_file, idtx::dto::SessionMode mode, std::string& out_error,
+                                    CreateStatus& out_status, bool auto_commit = false,
+                                    const std::string& persistence_policy = "ephemeral",
+                                    const nlohmann::json& metadata = nlohmann::json::object());
 
     std::shared_ptr<Session> Get(const std::string& id) const;
     std::vector<std::shared_ptr<Session>> List() const;
@@ -199,8 +203,7 @@ public:
      * @p connection_id must not be reused while the session exists. It is
      * what commands carry to refer to the connection.
      */
-    AttachStatus AttachClient(const std::string& session_id,
-                              ConnectionId connection_id,
+    AttachStatus AttachClient(const std::string& session_id, ConnectionId connection_id,
                               crow::websocket::connection* conn);
 
     /**
@@ -251,10 +254,8 @@ public:
      * failure and, for QueueFull, for calling SubmitCorrectionCommand().
      */
     SubmitStatus SubmitTransformCommand(const std::string& session_id,
-                                        std::unique_ptr<const idtxcore::TransformUpdate> update,
-                                        ConnectionId origin,
-                                        std::uint64_t request_id,
-                                        std::uint64_t base_seq) const;
+                                        std::unique_ptr<const idtxcore::TransformUpdate> update, ConnectionId origin,
+                                        std::uint64_t request_id, std::uint64_t base_seq) const;
 
     /**
      * @brief Queue a correction of @p request->prim_path for @p connection_id
@@ -265,8 +266,7 @@ public:
      * request is already queued. Never blocks; if the correction cannot be
      * queued it is dropped and a later rejection retries.
      */
-    void SubmitCorrectionCommand(const std::string& session_id,
-                                 ConnectionId connection_id,
+    void SubmitCorrectionCommand(const std::string& session_id, ConnectionId connection_id,
                                  std::shared_ptr<PendingCorrection> request) const;
 
     /**
@@ -279,8 +279,7 @@ public:
      * @c kSnapshotComplete frame. Because it runs in order with all other
      * commands, the snapshot is consistent with the broadcasts that follow.
      */
-    SubmitStatus SubmitJoinSnapshotCommand(const std::string& session_id,
-                                           ConnectionId connection_id);
+    SubmitStatus SubmitJoinSnapshotCommand(const std::string& session_id, ConnectionId connection_id);
 
     /**
      * @brief Queue a snapshot a client asked for with SnapshotRequest, for
@@ -290,8 +289,7 @@ public:
      * SnapshotComplete echoes @p request_id. Never blocks. When not accepted,
      * nothing is sent; the caller reports the failure.
      */
-    SubmitStatus SubmitSnapshotRequestCommand(const std::string& session_id,
-                                              ConnectionId connection_id,
+    SubmitStatus SubmitSnapshotRequestCommand(const std::string& session_id, ConnectionId connection_id,
                                               std::uint64_t request_id);
 
     /**
@@ -307,10 +305,8 @@ public:
      * reports the failure. Creation is additive with a server-chosen unique
      * name, so there is no base_seq/staleness check.
      */
-    SubmitStatus SubmitCreatePrimCommand(const std::string& session_id,
-                                         idtxcore::CreatePrimRequest request,
-                                         ConnectionId origin,
-                                         std::uint64_t request_id) const;
+    SubmitStatus SubmitCreatePrimCommand(const std::string& session_id, idtxcore::CreatePrimRequest request,
+                                         ConnectionId origin, std::uint64_t request_id) const;
 
     /**
      * @brief Queue a prim active-state change (soft delete / undo-delete)
@@ -326,11 +322,8 @@ public:
      * already in the target state is acked ok with no broadcast (idempotent).
      * When not accepted, no Ack is sent; the caller reports the failure.
      */
-    SubmitStatus SubmitSetPrimActiveCommand(const std::string& session_id,
-                                            std::string prim_path,
-                                            bool active,
-                                            ConnectionId origin,
-                                            std::uint64_t request_id) const;
+    SubmitStatus SubmitSetPrimActiveCommand(const std::string& session_id, std::string prim_path, bool active,
+                                            ConnectionId origin, std::uint64_t request_id) const;
 
     /**
      * @brief Queue a batch of arbitrary attribute defaults for one prim.
@@ -346,8 +339,7 @@ public:
      * failed). There is no base_seq/staleness check (plan D1/D2).
      */
     SubmitStatus SubmitSetPrimAttributesCommand(const std::string& session_id,
-                                                const idtxcore::SetPrimAttributesRequest& request,
-                                                ConnectionId origin,
+                                                const idtxcore::SetPrimAttributesRequest& request, ConnectionId origin,
                                                 std::uint64_t request_id) const;
 
     // ------------------------------------------------------------------
@@ -361,9 +353,7 @@ public:
      *        Reads the resolved transform from the stage at default time and
      *        stamps the frame with @p server_seq.
      */
-    void BroadcastResolvedTransform(Session& session,
-                                    const std::string& prim_path,
-                                    ConnectionId origin,
+    void BroadcastResolvedTransform(Session& session, const std::string& prim_path, ConnectionId origin,
                                     std::uint64_t server_seq);
 
     /**
@@ -372,9 +362,7 @@ public:
      *        sent to each. Used for prim-creation broadcasts, which — unlike
      *        transforms — are echoed back to the client that triggered them.
      */
-    void BroadcastToAll(Session& session,
-                        const std::string& payload,
-                        std::uint64_t server_seq);
+    void BroadcastToAll(Session& session, const std::string& payload, std::uint64_t server_seq);
 
     using CommitStatus = idtx::session::CommitStatus;
 
@@ -402,7 +390,13 @@ public:
      * its outcome is not reported. Safe to call from the REST thread; must
      * not be called from a command handler.
      */
-    CommitStatus SubmitCommitSessionCommand(const std::string& session_id, std::string& out_error);
+    CommitStatus SubmitCommitSessionCommand(const std::string& session_id, std::string& out_error,
+                                            const std::string& expected_revision = {},
+                                            std::string* operation_id = nullptr,
+                                            const std::string& idempotency_key = {});
+    CommitStatus SubmitCheckpointSessionCommand(const std::string& session_id, std::string& out_error,
+                                                std::string& operation_id, const std::string& idempotency_key = {});
+    nlohmann::json GetOperationStatus(const std::string& session_id, const std::string& operation_id) const;
 
     // ------------------------------------------------------------------
     // Helpers
@@ -411,7 +405,10 @@ public:
     /// Build a JSON description of @p session that is safe to return from REST.
     static nlohmann::json ToJson(const Session& session);
 
-    const idtx::utils::UsdFileLocator& GetLocator() const noexcept { return m_locator_; }
+    const idtx::utils::UsdFileLocator& GetLocator() const noexcept
+    {
+        return m_locator_;
+    }
 
     /// Server-relative URI clients download @p usd_file (uploads-relative)
     /// from. Shared by the Handshake and LayerReloaded so clients can match
@@ -419,8 +416,7 @@ public:
     /// another reserved character still yields a valid URI.
     static std::string DownloadUri(const std::string& usd_file)
     {
-        return std::string("/api/v1/download/")
-             + idtx::utils::UsdFileLocator::PercentEncodePath(usd_file);
+        return std::string("/api/v1/download/") + idtx::utils::UsdFileLocator::PercentEncodePath(usd_file);
     }
 
     /**
@@ -441,7 +437,13 @@ public:
      */
     std::size_t SubmitFlushDirtySessionsCommand();
 
-private:
+  private:
+    std::shared_ptr<Session> OpenSession(const std::string& usd_file, idtx::dto::SessionMode mode,
+                                         std::string& out_error, CreateStatus& out_status, bool auto_commit,
+                                         const std::string& persistence_policy, const nlohmann::json& metadata,
+                                         const nlohmann::json& recovery = nlohmann::json());
+    void RestorePersistentSessions();
+    bool Checkpoint(Session& session, std::string& error);
     /// Submit @p command to @p session and map the admission result.
     static SubmitStatus Submit(Session& session, SessionCommand command);
     /// Like Submit(), but the command overtakes the session's normal queue.
@@ -464,7 +466,7 @@ private:
     /// file. Does not reload. Requires exclusive access to the session's
     /// stage (the consumer, or a teardown after the consumer went idle) and
     /// the commit slot.
-    CommitResult CommitOverrides(Session& session);
+    CommitResult CommitOverrides(Session& session, const std::string& expected_revision = {});
 
     /// Layer thread: reload @p layer with SharedLayers() held exclusively,
     /// pausing every session that uses it for the duration. The file is named
@@ -498,33 +500,23 @@ private:
 
     /// Send @p payload to one connection of @p session, if still attached.
     /// Returns true if it was sent.
-    static bool SendToConnection(const Session& session,
-                                 ConnectionId connection_id,
-                                 const std::string& payload);
+    static bool SendToConnection(const Session& session, ConnectionId connection_id, const std::string& payload);
 
     /// Send an Ack stamped with the current server_seq to @p connection_id.
-    static void SendAck(Session& session,
-                        ConnectionId connection_id,
-                        std::uint64_t request_id,
-                        bool ok,
+    static void SendAck(Session& session, ConnectionId connection_id, std::uint64_t request_id, bool ok,
                         const char* error);
 
     /// Send a SetPrimAttributesAck (failures only) stamped with @p seq to
     /// @p connection_id, recording it as sent on success.
-    static void SendSetPrimAttributesAck(Session& session,
-                                         ConnectionId connection_id,
-                                         std::uint64_t request_id,
-                                         const std::string& prim_path,
-                                         std::uint64_t seq,
+    static void SendSetPrimAttributesAck(Session& session, ConnectionId connection_id, std::uint64_t request_id,
+                                         const std::string& prim_path, std::uint64_t seq,
                                          const std::vector<idtxcore::AttributeError>& failed);
 
     /// Send the current state of @p prim_path to @p connection_id only, as a
     /// TransformBroadcast with a new server_seq. The stage is not changed.
     /// Nothing is sent if the prim has no readable transform or the
     /// connection has detached.
-    static void SendCorrection(Session& session,
-                               ConnectionId connection_id,
-                               const std::string& prim_path);
+    static void SendCorrection(Session& session, ConnectionId connection_id, const std::string& prim_path);
 
     /// Close admission, wait for the session's consumer to finish every
     /// accepted command, then revoke the listener and clear the stage's
@@ -541,40 +533,40 @@ private:
 
     // Shared by all sessions' command schedulers, which only hold weak
     // references. Stopped in the destructor after every session is idle.
-    std::shared_ptr<idtx::concurrency::WorkerExecutor>         m_executor_;
+    std::shared_ptr<idtx::concurrency::WorkerExecutor> m_executor_;
 
     // Held by one commit at a time, from SubmitCommitSessionCommand() until
     // the reload of the written file has finished, and by a teardown's
     // auto-commit. A semaphore rather than a mutex because the commit's
     // phases run on three threads.
-    std::binary_semaphore                                      m_commit_slot_{1};
+    std::binary_semaphore m_commit_slot_{1};
 
-    idtx::utils::UsdFileLocator                                m_locator_;
-    std::filesystem::path                                      m_sessions_dir_;
-    mutable std::shared_mutex                                  m_mutex_;
-    std::unordered_map<std::string, std::shared_ptr<Session>>  m_sessions_;
+    idtx::utils::UsdFileLocator m_locator_;
+    std::filesystem::path m_sessions_dir_;
+    mutable std::shared_mutex m_mutex_;
+    std::unordered_map<std::string, std::shared_ptr<Session>> m_sessions_;
 
     // Sessions removed from m_sessions_ whose teardown has not finished.
     // Their stages still use layers and their consumers may still run, so a
     // reload must find and pause them too. Guarded by m_mutex_.
-    std::vector<std::shared_ptr<Session>>                      m_closing_;
+    std::vector<std::shared_ptr<Session>> m_closing_;
 
     // Layer thread: runs every reload, so that no executor worker ever holds
     // SharedLayers() exclusively or waits for a session to pause.
-    std::mutex                                                 m_layer_mutex_;
-    std::condition_variable                                    m_layer_cv_;
-    std::deque<std::function<void()>>                          m_layer_jobs_;
-    bool                                                       m_layer_stop_ = false;
-    std::thread                                                m_layer_thread_;
+    std::mutex m_layer_mutex_;
+    std::condition_variable m_layer_cv_;
+    std::deque<std::function<void()>> m_layer_jobs_;
+    bool m_layer_stop_ = false;
+    std::thread m_layer_thread_;
 
     // Idle-session reaper. m_idle_timeout_ == 0 disables it and leaves the
     // thread unstarted. m_reaper_mutex_/m_reaper_cv_ drive the sleep/wake of
     // the loop; m_reaper_stop_ signals shutdown from the destructor.
-    std::chrono::seconds                                       m_idle_timeout_{0};
-    std::atomic<bool>                                          m_reaper_stop_{false};
-    std::mutex                                                 m_reaper_mutex_;
-    std::condition_variable                                    m_reaper_cv_;
-    std::thread                                                m_reaper_thread_;
+    std::chrono::seconds m_idle_timeout_{0};
+    std::atomic<bool> m_reaper_stop_{false};
+    std::mutex m_reaper_mutex_;
+    std::condition_variable m_reaper_cv_;
+    std::thread m_reaper_thread_;
 };
 
 } // namespace session

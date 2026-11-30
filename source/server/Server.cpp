@@ -3,8 +3,8 @@
 using namespace idtx::core;
 
 Server::Server(ApplicationContext& applicationContext)
-    : m_appContext_(applicationContext)
-    , m_routeRegistry_(m_crowApp_, applicationContext)
+    : m_appContext_(applicationContext),
+      m_routeRegistry_(m_crowApp_, applicationContext)
 {
 }
 
@@ -23,10 +23,6 @@ void Server::Run()
     // send bytes very slowly cannot pin server threads indefinitely. The value
     // is overridable via SERVER_TIMEOUT_SECONDS.
     std::uint64_t timeoutSeconds = EnvironmentUtils::get_env_u64("SERVER_TIMEOUT_SECONDS", 5);
-    
-    m_crowApp_
-        .port(port)
-        .timeout(static_cast<uint8_t>(timeoutSeconds))
-        .multithreaded()
-        .run();
+
+    m_crowApp_.port(port).timeout(static_cast<uint8_t>(timeoutSeconds)).multithreaded().run();
 }

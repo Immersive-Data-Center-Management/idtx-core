@@ -42,13 +42,13 @@ namespace session
 {
 
 struct Session;
-class  SessionManager;
+class SessionManager;
 
 class StageNoticeListener : public pxr::TfWeakBase
 {
     IDTX_LOG_CATEGORY("StageNoticeListener")
 
-public:
+  public:
     StageNoticeListener(SessionManager* manager, std::weak_ptr<Session> session);
     ~StageNoticeListener();
 
@@ -61,14 +61,13 @@ public:
     void Revoke();
 
     /// TfNotice callback. Invoked on the thread that authored the change.
-    void OnObjectsChanged(const pxr::UsdNotice::ObjectsChanged& notice,
-                          const pxr::UsdStageWeakPtr& sender);
+    void OnObjectsChanged(const pxr::UsdNotice::ObjectsChanged& notice, const pxr::UsdStageWeakPtr& sender);
 
-private:
-    SessionManager*           m_manager_;     // non-owning, outlives the listener
-    std::weak_ptr<Session>    m_session_;
-    pxr::TfNotice::Key        m_key_;
-    bool                      m_registered_ = false;
+  private:
+    SessionManager* m_manager_; // non-owning, outlives the listener
+    std::weak_ptr<Session> m_session_;
+    pxr::TfNotice::Key m_key_;
+    bool m_registered_ = false;
 };
 
 } // namespace session

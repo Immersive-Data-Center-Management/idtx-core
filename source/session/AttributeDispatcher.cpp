@@ -48,10 +48,14 @@ bool IsAssetType(const pxr::SdfValueTypeName& et)
     return et.GetScalarType().GetType() == pxr::TfType::Find<pxr::SdfAssetPath>();
 }
 
-bool RawAssetToAbsolute(const std::string& raw, const AttributeAssetContext& assets,
-                        std::string& out, std::string& detail)
+bool RawAssetToAbsolute(const std::string& raw, const AttributeAssetContext& assets, std::string& out,
+                        std::string& detail)
 {
-    if (raw.empty()) { out.clear(); return true; }
+    if (raw.empty())
+    {
+        out.clear();
+        return true;
+    }
     if (raw.find("://") != std::string::npos)
     {
         detail = "URI assets are unsupported in v1";
@@ -65,8 +69,8 @@ bool RawAssetToAbsolute(const std::string& raw, const AttributeAssetContext& ass
     std::filesystem::path p(raw);
     if (!p.is_absolute())
     {
-        const bool anchored = raw.rfind("./", 0) == 0 || raw.rfind("../", 0) == 0
-            || raw.rfind(".\\", 0) == 0 || raw.rfind("..\\", 0) == 0;
+        const bool anchored = raw.rfind("./", 0) == 0 || raw.rfind("../", 0) == 0 || raw.rfind(".\\", 0) == 0 ||
+                              raw.rfind("..\\", 0) == 0;
         if (!anchored)
         {
             detail = "relative asset must be anchored with ./ or ../ (search paths unsupported)";
@@ -84,10 +88,14 @@ bool RawAssetToAbsolute(const std::string& raw, const AttributeAssetContext& ass
     return true;
 }
 
-bool AbsoluteAssetToBroadcast(const std::string& abs, const AttributeAssetContext& assets,
-                              std::string& out, std::string& detail)
+bool AbsoluteAssetToBroadcast(const std::string& abs, const AttributeAssetContext& assets, std::string& out,
+                              std::string& detail)
 {
-    if (abs.empty()) { out.clear(); return true; }
+    if (abs.empty())
+    {
+        out.clear();
+        return true;
+    }
     const std::string rel =
         ReferencePathResolver::ToAnchoredRelative(std::filesystem::path(abs), assets.root_layer_dir);
     if (rel.empty())
@@ -102,18 +110,26 @@ bool AbsoluteAssetToBroadcast(const std::string& abs, const AttributeAssetContex
 // Apply @p fn to every SdfAssetPath element of @p in (scalar or array),
 // producing @p out. @p fn maps one asset string to another or fails.
 bool TransformAssets(const pxr::SdfValueTypeName& et, const pxr::VtValue& in,
-                     const std::function<bool(const std::string&, std::string&, std::string&)>& fn,
-                     pxr::VtValue& out, std::string& detail)
+                     const std::function<bool(const std::string&, std::string&, std::string&)>& fn, pxr::VtValue& out,
+                     std::string& detail)
 {
     if (!et.IsArray())
     {
-        if (!in.IsHolding<pxr::SdfAssetPath>()) { detail = "internal: asset value mismatch"; return false; }
+        if (!in.IsHolding<pxr::SdfAssetPath>())
+        {
+            detail = "internal: asset value mismatch";
+            return false;
+        }
         std::string o;
         if (!fn(in.UncheckedGet<pxr::SdfAssetPath>().GetAssetPath(), o, detail)) return false;
         out = pxr::VtValue(pxr::SdfAssetPath(o));
         return true;
     }
-    if (!in.IsHolding<pxr::VtArray<pxr::SdfAssetPath>>()) { detail = "internal: asset array mismatch"; return false; }
+    if (!in.IsHolding<pxr::VtArray<pxr::SdfAssetPath>>())
+    {
+        detail = "internal: asset array mismatch";
+        return false;
+    }
     const auto& arr = in.UncheckedGet<pxr::VtArray<pxr::SdfAssetPath>>();
     pxr::VtArray<pxr::SdfAssetPath> res(arr.size());
     for (size_t i = 0; i < arr.size(); ++i)
@@ -134,25 +150,23 @@ bool TransformAssets(const pxr::SdfValueTypeName& et, const pxr::VtValue& in,
 // before any mutation; the authoring transaction only reads it.
 struct Plan
 {
-    std::size_t           index = 0;
-    pxr::TfToken          name;
+    std::size_t index = 0;
+    pxr::TfToken name;
     pxr::SdfValueTypeName type;
-    pxr::SdfVariability   var = pxr::SdfVariabilityVarying;
-    bool                  custom = true;
-    pxr::VtValue          value;         ///< Authored value (server-absolute assets).
-    bool                  existed = false; ///< Attr spec existed on the edit layer before.
+    pxr::SdfVariability var = pxr::SdfVariabilityVarying;
+    bool custom = true;
+    pxr::VtValue value;   ///< Authored value (server-absolute assets).
+    bool existed = false; ///< Attr spec existed on the edit layer before.
 };
 
-FR ValidatePrimLevel(const pxr::UsdStageRefPtr& stage, const std::string& path_str,
-                     pxr::UsdPrim& out)
+FR ValidatePrimLevel(const pxr::UsdStageRefPtr& stage, const std::string& path_str, pxr::UsdPrim& out)
 {
     if (!stage) return FR::PrimNotFound;
     if (path_str.empty()) return FR::PrimNotFound;
     if (!pxr::SdfPath::IsValidPathString(path_str)) return FR::PrimNotFound;
 
     const pxr::SdfPath path(path_str);
-    if (!path.IsAbsolutePath() || !path.IsPrimPath() || path.ContainsPrimVariantSelection())
-        return FR::PrimNotFound;
+    if (!path.IsAbsolutePath() || !path.IsPrimPath() || path.ContainsPrimVariantSelection()) return FR::PrimNotFound;
 
     const pxr::UsdPrim prim = stage->GetPrimAtPath(path);
     if (!prim || !prim.IsDefined()) return FR::PrimNotFound;
@@ -165,34 +179,30 @@ FR ValidatePrimLevel(const pxr::UsdStageRefPtr& stage, const std::string& path_s
 
 // Reads the composed stage only; authors nothing. On FR::None, @p plan and
 // @p out_wire are fully populated (incl. the pre-encoded broadcast value).
-FR ValidateAttribute(const pxr::UsdPrim& prim, const idtxcore::PrimAttribute& a,
-                     const int name_count, const AttributeAssetContext& assets,
-                     Plan& plan, idtxcore::PrimAttribute& out_wire, std::string& detail)
+FR ValidateAttribute(const pxr::UsdPrim& prim, const idtxcore::PrimAttribute& a, const int name_count,
+                     const AttributeAssetContext& assets, Plan& plan, idtxcore::PrimAttribute& out_wire,
+                     std::string& detail)
 {
     const std::string& name = a.name();
 
     // 1. Name: valid namespaced identifier AND unique in the request.
-    if (!pxr::SdfPath::IsValidNamespacedIdentifier(name) || name_count != 1)
-        return FR::InvalidName;
+    if (!pxr::SdfPath::IsValidNamespacedIdentifier(name) || name_count != 1) return FR::InvalidName;
 
     // 2. Reserved: transforms flow through TransformUpdate.
-    if (name == "xformOpOrder" || name.rfind("xformOp:", 0) == 0)
-        return FR::ReservedAttribute;
+    if (name == "xformOpOrder" || name.rfind("xformOp:", 0) == 0) return FR::ReservedAttribute;
 
     const pxr::TfToken name_tok(name);
 
     // 3. Value presence + effective type.
     if (!a.has_value()) return FR::InvalidValue;
-    const pxr::SdfValueTypeName scalar =
-        pxr::SdfSchema::GetInstance().FindType(pxr::TfToken(a.type_name()));
+    const pxr::SdfValueTypeName scalar = pxr::SdfSchema::GetInstance().FindType(pxr::TfToken(a.type_name()));
     if (!scalar) return FR::UnknownType;
     if (scalar.IsArray())
     {
         detail = "type_name must be a scalar token; set is_array instead of a '[]' spelling";
         return FR::InvalidValue;
     }
-    const pxr::SdfValueTypeName effective =
-        a.value().is_array() ? scalar.GetArrayType() : scalar;
+    const pxr::SdfValueTypeName effective = a.value().is_array() ? scalar.GetArrayType() : scalar;
     if (!effective) return FR::UnsupportedType; // scalar has no array form
 
     // 4. Property kind + existing type.
@@ -208,23 +218,28 @@ FR ValidateAttribute(const pxr::UsdPrim& prim, const idtxcore::PrimAttribute& a,
     pxr::VtValue decoded;
     switch (ProtoVtCodec::DecodeValue(effective, a.value(), decoded))
     {
-        case DecodeStatus::Ok: break;
-        case DecodeStatus::UnsupportedType: return FR::UnsupportedType;
-        case DecodeStatus::InvalidValue:    return FR::InvalidValue;
+    case DecodeStatus::Ok:
+        break;
+    case DecodeStatus::UnsupportedType:
+        return FR::UnsupportedType;
+    case DecodeStatus::InvalidValue:
+        return FR::InvalidValue;
     }
 
     pxr::VtValue author_value = decoded;    // server-absolute assets
     pxr::VtValue broadcast_value = decoded; // root-relative assets
     if (IsAssetType(effective))
     {
-        if (!TransformAssets(effective, decoded,
-                [&](const std::string& raw, std::string& o, std::string& d)
-                { return RawAssetToAbsolute(raw, assets, o, d); },
+        if (!TransformAssets(
+                effective, decoded,
+                [&](const std::string& raw, std::string& o, std::string& d) {
+                    return RawAssetToAbsolute(raw, assets, o, d);
+                },
                 author_value, detail))
             return FR::InvalidValue;
-        if (!TransformAssets(effective, decoded,
-                [&](const std::string& raw, std::string& o, std::string& d)
-                {
+        if (!TransformAssets(
+                effective, decoded,
+                [&](const std::string& raw, std::string& o, std::string& d) {
                     std::string abs;
                     if (!RawAssetToAbsolute(raw, assets, abs, d)) return false;
                     return AbsoluteAssetToBroadcast(abs, assets, o, d);
@@ -249,8 +264,7 @@ FR ValidateAttribute(const pxr::UsdPrim& prim, const idtxcore::PrimAttribute& a,
         var = existing.GetVariability();
         custom = existing.IsCustom();
     }
-    else if (const pxr::UsdPrimDefinition::Attribute adef =
-                 prim.GetPrimDefinition().GetAttributeDefinition(name_tok))
+    else if (const pxr::UsdPrimDefinition::Attribute adef = prim.GetPrimDefinition().GetAttributeDefinition(name_tok))
     {
         var = adef.GetVariability();
         custom = false;
@@ -272,9 +286,9 @@ FR ValidateAttribute(const pxr::UsdPrim& prim, const idtxcore::PrimAttribute& a,
 
 struct Journal
 {
-    pxr::SdfLayerHandle    layer;
-    pxr::SdfLayerRefPtr    backup;
-    pxr::SdfPath           prim_spec_path;
+    pxr::SdfLayerHandle layer;
+    pxr::SdfLayerRefPtr backup;
+    pxr::SdfPath prim_spec_path;
     std::set<pxr::SdfPath> preexisting_prim_specs; // ancestor+self prim specs present before.
 };
 
@@ -288,8 +302,7 @@ void RestoreEntry(const Plan& p, Journal& j)
     }
     else if (const pxr::SdfPrimSpecHandle ps = j.layer->GetPrimAtPath(j.prim_spec_path))
     {
-        if (const pxr::SdfAttributeSpecHandle attr = j.layer->GetAttributeAtPath(prop))
-            ps->RemoveProperty(attr);
+        if (const pxr::SdfAttributeSpecHandle attr = j.layer->GetAttributeAtPath(prop)) ps->RemoveProperty(attr);
     }
 }
 
@@ -324,8 +337,7 @@ bool SetDefaultRestoringOnFailure(const pxr::SdfPrimSpecHandle& ps, const Plan& 
 // overs when nothing was authored.
 void RemoveNewInertParents(Journal& j)
 {
-    for (pxr::SdfPath path = j.prim_spec_path;
-         !path.IsEmpty() && path != pxr::SdfPath::AbsoluteRootPath();
+    for (pxr::SdfPath path = j.prim_spec_path; !path.IsEmpty() && path != pxr::SdfPath::AbsoluteRootPath();
          path = path.GetParentPath())
     {
         if (j.preexisting_prim_specs.count(path)) break; // reached a spec we must keep
@@ -334,24 +346,26 @@ void RemoveNewInertParents(Journal& j)
         // Only drop a spec we created that is now inert (no properties/children).
         if (!spec->GetProperties().empty() || !spec->GetNameChildren().empty()) break;
         const pxr::SdfPath parent_path = path.GetParentPath();
-        const pxr::SdfPrimSpecHandle parent =
-            parent_path == pxr::SdfPath::AbsoluteRootPath()
-                ? j.layer->GetPseudoRoot()
-                : j.layer->GetPrimAtPath(parent_path);
+        const pxr::SdfPrimSpecHandle parent = parent_path == pxr::SdfPath::AbsoluteRootPath()
+                                                  ? j.layer->GetPseudoRoot()
+                                                  : j.layer->GetPrimAtPath(parent_path);
         if (!parent || !parent->RemoveNameChild(spec)) break;
     }
 }
 
 void FailAll(AttributeDispatcher::AuthoringResult& result, const FR reason)
 {
-    for (auto& r : result.attributes) { r.ok = false; r.reason = reason; }
+    for (auto& r: result.attributes)
+    {
+        r.ok = false;
+        r.reason = reason;
+    }
     result.authored_any = false;
 }
 
-void FailPlanned(AttributeDispatcher::AuthoringResult& result,
-                 const std::vector<Plan>& plans, const FR reason)
+void FailPlanned(AttributeDispatcher::AuthoringResult& result, const std::vector<Plan>& plans, const FR reason)
 {
-    for (const Plan& p : plans)
+    for (const Plan& p: plans)
     {
         result.attributes[p.index].ok = false;
         result.attributes[p.index].reason = reason;
@@ -364,17 +378,28 @@ const char* AttributeDispatcher::FailureReasonToString(const FailureReason r) no
 {
     switch (r)
     {
-        case FailureReason::None:                 return "none";
-        case FailureReason::PrimNotFound:         return "prim_not_found";
-        case FailureReason::PrimNotEditable:      return "prim_not_editable";
-        case FailureReason::InvalidName:          return "invalid_name";
-        case FailureReason::ReservedAttribute:    return "reserved_attribute";
-        case FailureReason::PropertyKindMismatch: return "property_kind_mismatch";
-        case FailureReason::UnknownType:          return "unknown_type";
-        case FailureReason::UnsupportedType:      return "unsupported_type";
-        case FailureReason::TypeMismatch:         return "type_mismatch";
-        case FailureReason::InvalidValue:         return "invalid_value";
-        case FailureReason::NotAuthorable:        return "not_authorable";
+    case FailureReason::None:
+        return "none";
+    case FailureReason::PrimNotFound:
+        return "prim_not_found";
+    case FailureReason::PrimNotEditable:
+        return "prim_not_editable";
+    case FailureReason::InvalidName:
+        return "invalid_name";
+    case FailureReason::ReservedAttribute:
+        return "reserved_attribute";
+    case FailureReason::PropertyKindMismatch:
+        return "property_kind_mismatch";
+    case FailureReason::UnknownType:
+        return "unknown_type";
+    case FailureReason::UnsupportedType:
+        return "unsupported_type";
+    case FailureReason::TypeMismatch:
+        return "type_mismatch";
+    case FailureReason::InvalidValue:
+        return "invalid_value";
+    case FailureReason::NotAuthorable:
+        return "not_authorable";
     }
     return "unknown";
 }
@@ -383,30 +408,41 @@ idtxcore::AttributeFailureReason AttributeDispatcher::ToProto(const FailureReaso
 {
     switch (r)
     {
-        case FailureReason::None:                 return idtxcore::ATTRIBUTE_FAILURE_UNSPECIFIED;
-        case FailureReason::PrimNotFound:         return idtxcore::ATTRIBUTE_FAILURE_PRIM_NOT_FOUND;
-        case FailureReason::PrimNotEditable:      return idtxcore::ATTRIBUTE_FAILURE_PRIM_NOT_EDITABLE;
-        case FailureReason::InvalidName:          return idtxcore::ATTRIBUTE_FAILURE_INVALID_NAME;
-        case FailureReason::ReservedAttribute:    return idtxcore::ATTRIBUTE_FAILURE_RESERVED_ATTRIBUTE;
-        case FailureReason::PropertyKindMismatch: return idtxcore::ATTRIBUTE_FAILURE_PROPERTY_KIND_MISMATCH;
-        case FailureReason::UnknownType:          return idtxcore::ATTRIBUTE_FAILURE_UNKNOWN_TYPE;
-        case FailureReason::UnsupportedType:      return idtxcore::ATTRIBUTE_FAILURE_UNSUPPORTED_TYPE;
-        case FailureReason::TypeMismatch:         return idtxcore::ATTRIBUTE_FAILURE_TYPE_MISMATCH;
-        case FailureReason::InvalidValue:         return idtxcore::ATTRIBUTE_FAILURE_INVALID_VALUE;
-        case FailureReason::NotAuthorable:        return idtxcore::ATTRIBUTE_FAILURE_NOT_AUTHORABLE;
+    case FailureReason::None:
+        return idtxcore::ATTRIBUTE_FAILURE_UNSPECIFIED;
+    case FailureReason::PrimNotFound:
+        return idtxcore::ATTRIBUTE_FAILURE_PRIM_NOT_FOUND;
+    case FailureReason::PrimNotEditable:
+        return idtxcore::ATTRIBUTE_FAILURE_PRIM_NOT_EDITABLE;
+    case FailureReason::InvalidName:
+        return idtxcore::ATTRIBUTE_FAILURE_INVALID_NAME;
+    case FailureReason::ReservedAttribute:
+        return idtxcore::ATTRIBUTE_FAILURE_RESERVED_ATTRIBUTE;
+    case FailureReason::PropertyKindMismatch:
+        return idtxcore::ATTRIBUTE_FAILURE_PROPERTY_KIND_MISMATCH;
+    case FailureReason::UnknownType:
+        return idtxcore::ATTRIBUTE_FAILURE_UNKNOWN_TYPE;
+    case FailureReason::UnsupportedType:
+        return idtxcore::ATTRIBUTE_FAILURE_UNSUPPORTED_TYPE;
+    case FailureReason::TypeMismatch:
+        return idtxcore::ATTRIBUTE_FAILURE_TYPE_MISMATCH;
+    case FailureReason::InvalidValue:
+        return idtxcore::ATTRIBUTE_FAILURE_INVALID_VALUE;
+    case FailureReason::NotAuthorable:
+        return idtxcore::ATTRIBUTE_FAILURE_NOT_AUTHORABLE;
     }
     return idtxcore::ATTRIBUTE_FAILURE_UNSPECIFIED;
 }
 
-AttributeDispatcher::AuthoringResult AttributeDispatcher::Author(
-    const pxr::UsdStageRefPtr& stage,
-    const idtxcore::SetPrimAttributesRequest& req,
-    const AttributeAssetContext& assets)
+AttributeDispatcher::AuthoringResult AttributeDispatcher::Author(const pxr::UsdStageRefPtr& stage,
+                                                                 const idtxcore::SetPrimAttributesRequest& req,
+                                                                 const AttributeAssetContext& assets)
 {
     AuthoringResult result;
     const int n = req.attributes_size();
     result.attributes.resize(n);
-    for (int i = 0; i < n; ++i) result.attributes[i].name = req.attributes(i).name();
+    for (int i = 0; i < n; ++i)
+        result.attributes[i].name = req.attributes(i).name();
 
     // An empty request is an explicit no-op, decided before prim validation so
     // an invalid target cannot be implied as authored (plan §1.5).
@@ -422,7 +458,8 @@ AttributeDispatcher::AuthoringResult AttributeDispatcher::Author(
 
     // Count names up front so every occurrence of a duplicate fails.
     std::unordered_map<std::string, int> counts;
-    for (int i = 0; i < n; ++i) ++counts[req.attributes(i).name()];
+    for (int i = 0; i < n; ++i)
+        ++counts[req.attributes(i).name()];
 
     // Per-attribute validation -> plans. Reads the composed stage only.
     std::vector<Plan> plans;
@@ -462,15 +499,14 @@ AttributeDispatcher::AuthoringResult AttributeDispatcher::Author(
 
     // Record pre-existing prim specs (so inert-parent cleanup keeps them) and
     // back up existing attribute specs we will overwrite.
-    for (pxr::SdfPath path = journal.prim_spec_path;
-         !path.IsEmpty() && path != pxr::SdfPath::AbsoluteRootPath();
+    for (pxr::SdfPath path = journal.prim_spec_path; !path.IsEmpty() && path != pxr::SdfPath::AbsoluteRootPath();
          path = path.GetParentPath())
     {
         if (journal.layer->GetPrimAtPath(path)) journal.preexisting_prim_specs.insert(path);
     }
     journal.backup = pxr::SdfLayer::CreateAnonymous(".usda");
     bool any_backed_up = false;
-    for (Plan& p : plans)
+    for (Plan& p: plans)
     {
         const pxr::SdfPath prop = journal.prim_spec_path.AppendProperty(p.name);
         if (journal.layer->GetAttributeAtPath(prop))
@@ -487,15 +523,14 @@ AttributeDispatcher::AuthoringResult AttributeDispatcher::Author(
 
     {
         pxr::SdfChangeBlock block;
-        const pxr::SdfPrimSpecHandle ps =
-            pxr::SdfCreatePrimInLayer(journal.layer, journal.prim_spec_path);
+        const pxr::SdfPrimSpecHandle ps = pxr::SdfCreatePrimInLayer(journal.layer, journal.prim_spec_path);
         if (!ps)
         {
             RemoveNewInertParents(journal);
             FailPlanned(result, plans, FR::NotAuthorable);
             return result;
         }
-        for (const Plan& p : plans)
+        for (const Plan& p: plans)
         {
             const bool ok = SetDefaultRestoringOnFailure(ps, p, journal);
             AttributeResult& r = result.attributes[p.index];
@@ -510,8 +545,7 @@ AttributeDispatcher::AuthoringResult AttributeDispatcher::Author(
 }
 
 bool AttributeDispatcher::ReadAuthoredAttribute(const pxr::SdfAttributeSpecHandle& attr,
-                                                const AttributeAssetContext& assets,
-                                                idtxcore::PrimAttribute& out)
+                                                const AttributeAssetContext& assets, idtxcore::PrimAttribute& out)
 {
     if (!attr) return false;
     if (!attr->HasDefaultValue()) return false;
@@ -525,9 +559,11 @@ bool AttributeDispatcher::ReadAuthoredAttribute(const pxr::SdfAttributeSpecHandl
     {
         pxr::VtValue broadcast;
         std::string detail;
-        if (!TransformAssets(type, value,
-                [&](const std::string& abs, std::string& o, std::string& d)
-                { return AbsoluteAssetToBroadcast(abs, assets, o, d); },
+        if (!TransformAssets(
+                type, value,
+                [&](const std::string& abs, std::string& o, std::string& d) {
+                    return AbsoluteAssetToBroadcast(abs, assets, o, d);
+                },
                 broadcast, detail))
             return false;
         value = std::move(broadcast);

@@ -34,6 +34,10 @@ public:
         // IDTX_SESSION_IDLE_TIMEOUT_SECONDS. 0 (default) disables the idle
         // reaper so most tests keep sessions until an explicit DELETE.
         std::uint32_t idle_timeout_seconds = 0;
+        // Optional real authentication for transport tests. Configured before
+        // server threads start; the default harness retains legacy no-auth.
+        std::string oidc_wellknown_url;
+        std::string oidc_audience;
     };
 
     static Options WithThumbnails();

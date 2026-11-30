@@ -24,33 +24,47 @@ class SessionManager;
  */
 class FileWriteSlot
 {
-public:
+  public:
     FileWriteSlot() = default;
 
     /// True while this copy holds the slot.
-    explicit operator bool() const noexcept { return static_cast<bool>(m_release_); }
+    explicit operator bool() const noexcept
+    {
+        return static_cast<bool>(m_release_);
+    }
 
     /// Drop this copy's share; the slot is released once no copy holds it.
-    void reset() noexcept { m_release_.reset(); }
+    void reset() noexcept
+    {
+        m_release_.reset();
+    }
 
-private:
+  private:
     friend class SessionManager;
 
     // Releases the already acquired semaphore when destroyed. Built in place
     // and never copied, so it releases exactly once.
     struct Release
     {
-        explicit Release(std::binary_semaphore& slot) noexcept : slot(slot) {}
+        explicit Release(std::binary_semaphore& slot) noexcept
+            : slot(slot)
+        {
+        }
         Release(const Release&) = delete;
         Release& operator=(const Release&) = delete;
-        ~Release() { slot.release(); }
+        ~Release()
+        {
+            slot.release();
+        }
 
         std::binary_semaphore& slot;
     };
 
     /// Take ownership of @p slot, which the caller has already acquired.
     explicit FileWriteSlot(std::binary_semaphore& slot)
-        : m_release_(std::make_shared<Release>(slot)) {}
+        : m_release_(std::make_shared<Release>(slot))
+    {
+    }
 
     std::shared_ptr<Release> m_release_;
 };

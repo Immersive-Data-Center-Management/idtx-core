@@ -27,7 +27,7 @@ class TransformDispatcher
 {
     IDTX_LOG_CATEGORY("TransformDispatcher")
 
-public:
+  public:
     /**
      * @brief Apply a TransformUpdate to the given stage.
      *
@@ -40,8 +40,7 @@ public:
      *         checked before the prim is changed, so a failed update leaves
      *         the prim untouched. The function never throws.
      */
-    static bool Apply(const pxr::UsdStageRefPtr& stage,
-                      const idtxcore::TransformUpdate& upd);
+    static bool Apply(const pxr::UsdStageRefPtr& stage, const idtxcore::TransformUpdate& upd);
 
     /**
      * @brief Read the local transform authored on @p prim_spec straight from
@@ -63,8 +62,7 @@ public:
      *         it authors none (the client already holds the base transform).
      */
     static bool ReadAuthoredLocalTransform(const pxr::SdfPrimSpecHandle& prim_spec,
-                                           idtxcore::SeparateTransform& out_sep,
-                                           idtxcore::Matrix4dTransform& out_mat,
+                                           idtxcore::SeparateTransform& out_sep, idtxcore::Matrix4dTransform& out_mat,
                                            bool& out_use_matrix);
 };
 

@@ -189,6 +189,14 @@ TestServer::TestServer(Options opts)
 
     m_ctx_    = std::make_unique<ApplicationContext>(ApplicationContext::create());
     m_server_ = std::make_unique<idtx::core::Server>(*m_ctx_);
+    if (!m_opts_.oidc_wellknown_url.empty())
+    {
+        idtx::middleware::OidcConfiguration config;
+        config.enabled = true;
+        config.wellKnownUrl = m_opts_.oidc_wellknown_url;
+        config.audiences = {m_opts_.oidc_audience};
+        m_server_->GetCrowApp().get_middleware<idtx::middleware::JwtAuthHandler>().configure(config);
+    }
     m_server_->RegisterRoutes();
 
     m_thread_ = std::thread([this]() {

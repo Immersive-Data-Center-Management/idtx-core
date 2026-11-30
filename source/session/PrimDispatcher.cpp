@@ -58,15 +58,23 @@ pxr::TfType UsdSchemaType(idtxcore::PrimType type)
 {
     switch (type)
     {
-        case idtxcore::PRIM_TYPE_CUBE:     return pxr::TfType::Find<pxr::UsdGeomCube>();
-        case idtxcore::PRIM_TYPE_SPHERE:   return pxr::TfType::Find<pxr::UsdGeomSphere>();
-        case idtxcore::PRIM_TYPE_CONE:     return pxr::TfType::Find<pxr::UsdGeomCone>();
-        case idtxcore::PRIM_TYPE_CYLINDER: return pxr::TfType::Find<pxr::UsdGeomCylinder>();
-        case idtxcore::PRIM_TYPE_CAPSULE:  return pxr::TfType::Find<pxr::UsdGeomCapsule>();
-        case idtxcore::PRIM_TYPE_PLANE:    return pxr::TfType::Find<pxr::UsdGeomPlane>();
-        case idtxcore::PRIM_TYPE_XFORM:    return pxr::TfType::Find<pxr::UsdGeomXform>();
-        case idtxcore::PRIM_TYPE_UNSPECIFIED:
-        default:                           return pxr::TfType();
+    case idtxcore::PRIM_TYPE_CUBE:
+        return pxr::TfType::Find<pxr::UsdGeomCube>();
+    case idtxcore::PRIM_TYPE_SPHERE:
+        return pxr::TfType::Find<pxr::UsdGeomSphere>();
+    case idtxcore::PRIM_TYPE_CONE:
+        return pxr::TfType::Find<pxr::UsdGeomCone>();
+    case idtxcore::PRIM_TYPE_CYLINDER:
+        return pxr::TfType::Find<pxr::UsdGeomCylinder>();
+    case idtxcore::PRIM_TYPE_CAPSULE:
+        return pxr::TfType::Find<pxr::UsdGeomCapsule>();
+    case idtxcore::PRIM_TYPE_PLANE:
+        return pxr::TfType::Find<pxr::UsdGeomPlane>();
+    case idtxcore::PRIM_TYPE_XFORM:
+        return pxr::TfType::Find<pxr::UsdGeomXform>();
+    case idtxcore::PRIM_TYPE_UNSPECIFIED:
+    default:
+        return pxr::TfType();
     }
 }
 
@@ -76,8 +84,7 @@ pxr::TfType UsdSchemaType(idtxcore::PrimType type)
 pxr::TfToken BaseNameFor(idtxcore::PrimType type)
 {
     const pxr::TfType t = UsdSchemaType(type);
-    return t.IsUnknown() ? pxr::TfToken()
-                         : pxr::UsdSchemaRegistry::GetSchemaTypeName(t);
+    return t.IsUnknown() ? pxr::TfToken() : pxr::UsdSchemaRegistry::GetSchemaTypeName(t);
 }
 
 // Whether @p type is a gprim (geometric primitive). Asks USD's type system
@@ -107,9 +114,7 @@ bool HasGprimAncestor(pxr::UsdPrim prim)
 // Pick a child name under @p parent that collides with no existing prim:
 // the type's base name, then base_1, base_2, ... The base is sanitized into a
 // valid USD identifier first.
-pxr::SdfPath UniqueChildPath(const pxr::UsdStageRefPtr& stage,
-                             const pxr::SdfPath& parent,
-                             const std::string& base_name,
+pxr::SdfPath UniqueChildPath(const pxr::UsdStageRefPtr& stage, const pxr::SdfPath& parent, const std::string& base_name,
                              std::string& out_name)
 {
     const std::string base = pxr::TfMakeValidIdentifier(base_name);
@@ -132,9 +137,7 @@ pxr::SdfPath UniqueChildPath(const pxr::UsdStageRefPtr& stage,
 // name is equivalent to the typed UsdGeomXxx::Define for these concrete
 // schemas. Attribute values are read back separately, after the enclosing
 // SdfChangeBlock closes and the stage has recomposed.
-bool AuthorPrim(const pxr::UsdStageRefPtr& stage,
-                const pxr::SdfPath& path,
-                idtxcore::PrimType type)
+bool AuthorPrim(const pxr::UsdStageRefPtr& stage, const pxr::SdfPath& path, idtxcore::PrimType type)
 {
     const pxr::TfToken type_name = BaseNameFor(type);
     if (type_name.IsEmpty()) return false;
@@ -152,25 +155,21 @@ bool LocalMatrixFromRequest(const idtxcore::CreatePrimRequest& req, pxr::GfMatri
     if (req.has_matrix())
     {
         const auto& m = req.matrix();
-        out = pxr::GfMatrix4d(
-            m.m00(), m.m01(), m.m02(), m.m03(),
-            m.m10(), m.m11(), m.m12(), m.m13(),
-            m.m20(), m.m21(), m.m22(), m.m23(),
-            m.m30(), m.m31(), m.m32(), m.m33());
+        out = pxr::GfMatrix4d(m.m00(), m.m01(), m.m02(), m.m03(), m.m10(), m.m11(), m.m12(), m.m13(), m.m20(), m.m21(),
+                              m.m22(), m.m23(), m.m30(), m.m31(), m.m32(), m.m33());
         return true;
     }
     if (req.has_seperate())
     {
-        const auto& s  = req.seperate();
-        const auto& t  = s.translation();
-        const auto& r  = s.rotation();
+        const auto& s = req.seperate();
+        const auto& t = s.translation();
+        const auto& r = s.rotation();
         const auto& sc = s.scale();
 
         pxr::GfTransform xf;
         xf.SetScale(pxr::GfVec3d(sc.x(), sc.y(), sc.z()));
-        xf.SetRotation(pxr::GfRotation(pxr::GfVec3d::XAxis(), r.x())
-                     * pxr::GfRotation(pxr::GfVec3d::YAxis(), r.y())
-                     * pxr::GfRotation(pxr::GfVec3d::ZAxis(), r.z()));
+        xf.SetRotation(pxr::GfRotation(pxr::GfVec3d::XAxis(), r.x()) * pxr::GfRotation(pxr::GfVec3d::YAxis(), r.y()) *
+                       pxr::GfRotation(pxr::GfVec3d::ZAxis(), r.z()));
         xf.SetTranslation(pxr::GfVec3d(t.x(), t.y(), t.z()));
         out = xf.GetMatrix();
         return true;
@@ -183,8 +182,7 @@ bool LocalMatrixFromRequest(const idtxcore::CreatePrimRequest& req, pxr::GfMatri
 // round-trips through TransformDispatcher::ReadAuthoredLocalTransform. Returns
 // false if the prim is not xformable (e.g. a reference to a non-xformable
 // prim); callers treat that as non-fatal.
-bool AuthorLocalTransform(const pxr::UsdPrim& prim,
-                          const pxr::GfMatrix4d& local_matrix)
+bool AuthorLocalTransform(const pxr::UsdPrim& prim, const pxr::GfMatrix4d& local_matrix)
 {
     pxr::UsdGeomXformable xformable(prim);
     if (!xformable) return false;
@@ -221,14 +219,13 @@ bool AuthorLocalTransform(const pxr::UsdPrim& prim,
 // its opinions only from the root or session layer: a spec on a sublayer, or
 // any opinion pulled across an ancestral arc (reference/payload/inherit/
 // specialize/variant), makes the prim non-locally-deletable.
-bool IsLocallyDeletable(const pxr::UsdPrim& prim,
-                        const pxr::SdfLayerHandle& root_layer,
+bool IsLocallyDeletable(const pxr::UsdPrim& prim, const pxr::SdfLayerHandle& root_layer,
                         const pxr::SdfLayerHandle& session_layer)
 {
     const pxr::PcpPrimIndex& index = prim.GetPrimIndex();
     if (!index.IsValid()) return false;
 
-    for (const pxr::PcpNodeRef& node : index.GetNodeRange())
+    for (const pxr::PcpNodeRef& node: index.GetNodeRange())
     {
         if (!node.HasSpecs()) continue;
 
@@ -240,8 +237,7 @@ bool IsLocallyDeletable(const pxr::UsdPrim& prim,
         for (pxr::PcpNodeRef n = node; n; n = n.GetParentNode())
         {
             const pxr::PcpArcType arc = n.GetArcType();
-            if ((arc == pxr::PcpArcTypeReference || arc == pxr::PcpArcTypePayload)
-                && !n.IsDueToAncestor())
+            if ((arc == pxr::PcpArcTypeReference || arc == pxr::PcpArcTypePayload) && !n.IsDueToAncestor())
             {
                 own_reference_content = true;
                 break;
@@ -253,7 +249,7 @@ bool IsLocallyDeletable(const pxr::UsdPrim& prim,
         // acceptable only when its spec lives on the root or session layer; a
         // spec on any other layer in its layer stack (a sublayer, or a layer
         // pulled across an ancestral arc) is foreign and cannot be folded away.
-        for (const pxr::SdfLayerRefPtr& layer : node.GetLayerStack()->GetLayers())
+        for (const pxr::SdfLayerRefPtr& layer: node.GetLayerStack()->GetLayers())
         {
             const pxr::SdfLayerHandle handle(layer);
             if (handle == root_layer || handle == session_layer) continue;
@@ -270,67 +266,61 @@ bool IsLocallyDeletable(const pxr::UsdPrim& prim,
 
 idtxcore::PrimType PrimDispatcher::TypeFromName(const std::string& type_name)
 {
-    if (type_name == "Cube")     return idtxcore::PRIM_TYPE_CUBE;
-    if (type_name == "Sphere")   return idtxcore::PRIM_TYPE_SPHERE;
-    if (type_name == "Cone")     return idtxcore::PRIM_TYPE_CONE;
+    if (type_name == "Cube") return idtxcore::PRIM_TYPE_CUBE;
+    if (type_name == "Sphere") return idtxcore::PRIM_TYPE_SPHERE;
+    if (type_name == "Cone") return idtxcore::PRIM_TYPE_CONE;
     if (type_name == "Cylinder") return idtxcore::PRIM_TYPE_CYLINDER;
-    if (type_name == "Capsule")  return idtxcore::PRIM_TYPE_CAPSULE;
-    if (type_name == "Plane")    return idtxcore::PRIM_TYPE_PLANE;
-    if (type_name == "Xform")    return idtxcore::PRIM_TYPE_XFORM;
+    if (type_name == "Capsule") return idtxcore::PRIM_TYPE_CAPSULE;
+    if (type_name == "Plane") return idtxcore::PRIM_TYPE_PLANE;
+    if (type_name == "Xform") return idtxcore::PRIM_TYPE_XFORM;
     return idtxcore::PRIM_TYPE_UNSPECIFIED;
 }
 
-void PrimDispatcher::ReadAttributes(const pxr::UsdPrim& prim,
-                                    idtxcore::PrimType type,
-                                    CreatedPrim& out)
+void PrimDispatcher::ReadAttributes(const pxr::UsdPrim& prim, idtxcore::PrimType type, CreatedPrim& out)
 {
     if (!prim) return;
 
     pxr::TfToken axis;
     switch (type)
     {
-        case idtxcore::PRIM_TYPE_CUBE:
-            out.has_size = pxr::UsdGeomCube(prim).GetSizeAttr().Get(&out.size);
-            break;
-        case idtxcore::PRIM_TYPE_SPHERE:
-            out.has_radius = pxr::UsdGeomSphere(prim).GetRadiusAttr().Get(&out.radius);
-            break;
-        case idtxcore::PRIM_TYPE_CONE:
-        {
-            pxr::UsdGeomCone cone(prim);
-            out.has_height = cone.GetHeightAttr().Get(&out.height);
-            out.has_radius = cone.GetRadiusAttr().Get(&out.radius);
-            if ((out.has_axis = cone.GetAxisAttr().Get(&axis))) out.axis = axis.GetString();
-            break;
-        }
-        case idtxcore::PRIM_TYPE_CYLINDER:
-        {
-            pxr::UsdGeomCylinder cyl(prim);
-            out.has_height = cyl.GetHeightAttr().Get(&out.height);
-            out.has_radius = cyl.GetRadiusAttr().Get(&out.radius);
-            if ((out.has_axis = cyl.GetAxisAttr().Get(&axis))) out.axis = axis.GetString();
-            break;
-        }
-        case idtxcore::PRIM_TYPE_CAPSULE:
-        {
-            pxr::UsdGeomCapsule cap(prim);
-            out.has_height = cap.GetHeightAttr().Get(&out.height);
-            out.has_radius = cap.GetRadiusAttr().Get(&out.radius);
-            if ((out.has_axis = cap.GetAxisAttr().Get(&axis))) out.axis = axis.GetString();
-            break;
-        }
-        case idtxcore::PRIM_TYPE_PLANE:
-        {
-            pxr::UsdGeomPlane plane(prim);
-            out.has_width  = plane.GetWidthAttr().Get(&out.width);
-            out.has_length = plane.GetLengthAttr().Get(&out.length);
-            if ((out.has_axis = plane.GetAxisAttr().Get(&axis))) out.axis = axis.GetString();
-            break;
-        }
-        case idtxcore::PRIM_TYPE_XFORM:        // a transform group has no shape attributes
-        case idtxcore::PRIM_TYPE_UNSPECIFIED:
-        default:
-            break;
+    case idtxcore::PRIM_TYPE_CUBE:
+        out.has_size = pxr::UsdGeomCube(prim).GetSizeAttr().Get(&out.size);
+        break;
+    case idtxcore::PRIM_TYPE_SPHERE:
+        out.has_radius = pxr::UsdGeomSphere(prim).GetRadiusAttr().Get(&out.radius);
+        break;
+    case idtxcore::PRIM_TYPE_CONE: {
+        pxr::UsdGeomCone cone(prim);
+        out.has_height = cone.GetHeightAttr().Get(&out.height);
+        out.has_radius = cone.GetRadiusAttr().Get(&out.radius);
+        if ((out.has_axis = cone.GetAxisAttr().Get(&axis))) out.axis = axis.GetString();
+        break;
+    }
+    case idtxcore::PRIM_TYPE_CYLINDER: {
+        pxr::UsdGeomCylinder cyl(prim);
+        out.has_height = cyl.GetHeightAttr().Get(&out.height);
+        out.has_radius = cyl.GetRadiusAttr().Get(&out.radius);
+        if ((out.has_axis = cyl.GetAxisAttr().Get(&axis))) out.axis = axis.GetString();
+        break;
+    }
+    case idtxcore::PRIM_TYPE_CAPSULE: {
+        pxr::UsdGeomCapsule cap(prim);
+        out.has_height = cap.GetHeightAttr().Get(&out.height);
+        out.has_radius = cap.GetRadiusAttr().Get(&out.radius);
+        if ((out.has_axis = cap.GetAxisAttr().Get(&axis))) out.axis = axis.GetString();
+        break;
+    }
+    case idtxcore::PRIM_TYPE_PLANE: {
+        pxr::UsdGeomPlane plane(prim);
+        out.has_width = plane.GetWidthAttr().Get(&out.width);
+        out.has_length = plane.GetLengthAttr().Get(&out.length);
+        if ((out.has_axis = plane.GetAxisAttr().Get(&axis))) out.axis = axis.GetString();
+        break;
+    }
+    case idtxcore::PRIM_TYPE_XFORM: // a transform group has no shape attributes
+    case idtxcore::PRIM_TYPE_UNSPECIFIED:
+    default:
+        break;
     }
 }
 
@@ -340,12 +330,18 @@ const char* PrimDispatcher::CreatePrimStatusToString(CreatePrimStatus status) no
 {
     switch (status)
     {
-        case CreatePrimStatus::Ok:                  return "ok";
-        case CreatePrimStatus::InvalidStage:        return "invalid_stage";
-        case CreatePrimStatus::InvalidType:         return "invalid_type";
-        case CreatePrimStatus::InvalidParent:       return "invalid_parent";
-        case CreatePrimStatus::InvalidReference:    return "invalid_reference";
-        case CreatePrimStatus::Failed:              return "author_failed";
+    case CreatePrimStatus::Ok:
+        return "ok";
+    case CreatePrimStatus::InvalidStage:
+        return "invalid_stage";
+    case CreatePrimStatus::InvalidType:
+        return "invalid_type";
+    case CreatePrimStatus::InvalidParent:
+        return "invalid_parent";
+    case CreatePrimStatus::InvalidReference:
+        return "invalid_reference";
+    case CreatePrimStatus::Failed:
+        return "author_failed";
     }
 
     return "unknown";
@@ -353,8 +349,7 @@ const char* PrimDispatcher::CreatePrimStatusToString(CreatePrimStatus status) no
 
 PrimDispatcher::CreatePrimStatus PrimDispatcher::Create(const pxr::UsdStageRefPtr& stage,
                                                         const idtxcore::CreatePrimRequest& req,
-                                                        const std::string& uploads_root,
-                                                        CreatedPrim& out)
+                                                        const std::string& uploads_root, CreatedPrim& out)
 {
     if (!stage)
     {
@@ -363,7 +358,7 @@ PrimDispatcher::CreatePrimStatus PrimDispatcher::Create(const pxr::UsdStageRefPt
     }
 
     const std::string& parent_path = req.parent_path();
-    const idtxcore::PrimType type   = req.type();
+    const idtxcore::PrimType type = req.type();
     const bool is_reference = (type == idtxcore::PRIM_TYPE_REF);
 
     // Resolve the prim's base name and, for a reference prim, validate and
@@ -386,12 +381,11 @@ PrimDispatcher::CreatePrimStatus PrimDispatcher::Create(const pxr::UsdStageRefPt
         }
 
         const ReferencePathResolver::Status rs = ReferencePathResolver::Resolve(
-            req.reference_path(), std::filesystem::path(uploads_root),
-            root_layer, resolved);
+            req.reference_path(), std::filesystem::path(uploads_root), root_layer, resolved);
         if (rs != ReferencePathResolver::Status::Ok)
         {
-            IDTX_LOG(IDTX_WARN, "CreatePrimRequest reference_path '{}' rejected: {}.",
-                     req.reference_path(), ReferencePathResolver::StatusToString(rs));
+            IDTX_LOG(IDTX_WARN, "CreatePrimRequest reference_path '{}' rejected: {}.", req.reference_path(),
+                     ReferencePathResolver::StatusToString(rs));
             return CreatePrimStatus::InvalidReference;
         }
 
@@ -404,8 +398,7 @@ PrimDispatcher::CreatePrimStatus PrimDispatcher::Create(const pxr::UsdStageRefPt
         base_name = BaseNameFor(type);
         if (base_name.IsEmpty())
         {
-            IDTX_LOG(IDTX_WARN, "CreatePrimRequest with unknown prim type {}; ignoring.",
-                     static_cast<int>(type));
+            IDTX_LOG(IDTX_WARN, "CreatePrimRequest with unknown prim type {}; ignoring.", static_cast<int>(type));
             return CreatePrimStatus::InvalidType;
         }
     }
@@ -426,8 +419,7 @@ PrimDispatcher::CreatePrimStatus PrimDispatcher::Create(const pxr::UsdStageRefPt
     const pxr::UsdPrim parent_prim = stage->GetPrimAtPath(parent);
     if (!parent_prim)
     {
-        IDTX_LOG(IDTX_WARN, "CreatePrimRequest parent '{}' not found on stage; ignoring.",
-                 parent_path);
+        IDTX_LOG(IDTX_WARN, "CreatePrimRequest parent '{}' not found on stage; ignoring.", parent_path);
         return CreatePrimStatus::InvalidParent;
     }
 
@@ -437,16 +429,14 @@ PrimDispatcher::CreatePrimStatus PrimDispatcher::Create(const pxr::UsdStageRefPt
     // always active, so parenting under "/" is unaffected.
     if (!parent_prim.IsActive())
     {
-        IDTX_LOG(IDTX_WARN,
-                 "CreatePrimRequest parent '{}' is inactive (deleted); ignoring.",
-                 parent_path);
+        IDTX_LOG(IDTX_WARN, "CreatePrimRequest parent '{}' is inactive (deleted); ignoring.", parent_path);
         return CreatePrimStatus::InvalidParent;
     }
 
     // Gprims may not be nested under another Gprim. As references are liekly to contain GPrims
     // they are shall also never be nested under another Gprim. Xform has no such rule and
     // may be parented under any valid prim, so it skips this check.
-    if ((IsGprimType(type) || is_reference)&& HasGprimAncestor(parent_prim))
+    if ((IsGprimType(type) || is_reference) && HasGprimAncestor(parent_prim))
     {
         IDTX_LOG(IDTX_WARN,
                  "CreatePrimRequest parent '{}' is or descends from a gprim; "
@@ -454,12 +444,12 @@ PrimDispatcher::CreatePrimStatus PrimDispatcher::Create(const pxr::UsdStageRefPt
                  parent_path);
         return CreatePrimStatus::InvalidParent;
     }
-    
+
     try
     {
         const pxr::SdfPath child = UniqueChildPath(stage, parent, base_name.GetString(), out.name);
         out.prim_path = child.GetString();
-        
+
         // No SdfChangeBlock around the define/arc authoring: defining a prim and
         // adding a composition arc are Usd-level operations USD advises against
         // performing inside a change block. The resync notices they fire are
@@ -473,28 +463,26 @@ PrimDispatcher::CreatePrimStatus PrimDispatcher::Create(const pxr::UsdStageRefPt
                 return CreatePrimStatus::Failed;
             }
 
-            const bool payload =
-                req.has_ref_type() && req.ref_type() == idtxcore::PRIM_REF_PAYLOAD;
+            const bool payload = req.has_ref_type() && req.ref_type() == idtxcore::PRIM_REF_PAYLOAD;
             bool arc_ok = false;
             if (payload)
-                arc_ok = prim.GetPayloads().AddPayload(
-                    pxr::SdfPayload(resolved.authored_asset, resolved.prim_path));
+                arc_ok = prim.GetPayloads().AddPayload(pxr::SdfPayload(resolved.authored_asset, resolved.prim_path));
             else
-                arc_ok = prim.GetReferences().AddReference(
-                    pxr::SdfReference(resolved.authored_asset, resolved.prim_path));
+                arc_ok =
+                    prim.GetReferences().AddReference(pxr::SdfReference(resolved.authored_asset, resolved.prim_path));
 
             if (!arc_ok)
             {
-                IDTX_LOG(IDTX_ERROR, "Failed to author {} arc on '{}'.",
-                         payload ? "payload" : "reference", out.prim_path);
-                
+                IDTX_LOG(IDTX_ERROR, "Failed to author {} arc on '{}'.", payload ? "payload" : "reference",
+                         out.prim_path);
+
                 // clean-up the created typeless def that would hold the reference/payload arc on failure.
                 stage->RemovePrim(prim.GetPrimPath());
                 return CreatePrimStatus::Failed;
             }
 
-            out.has_ref        = true;
-            out.ref_type       = payload ? idtxcore::PRIM_REF_PAYLOAD : idtxcore::PRIM_REF_REFERENCE;
+            out.has_ref = true;
+            out.ref_type = payload ? idtxcore::PRIM_REF_PAYLOAD : idtxcore::PRIM_REF_REFERENCE;
             out.reference_path = resolved.broadcast_path;
         }
         else
@@ -534,21 +522,19 @@ PrimDispatcher::CreatePrimStatus PrimDispatcher::Create(const pxr::UsdStageRefPt
     }
     catch (const std::exception& e)
     {
-        IDTX_LOG(IDTX_ERROR, "Exception while creating prim under '{}': {}",
-                 parent_path, e.what());
-        
+        IDTX_LOG(IDTX_ERROR, "Exception while creating prim under '{}': {}", parent_path, e.what());
+
         // ensure that we do not leave any artifacts behind and remove the prim that was tried to be created
         // and exists as stale artifact
         if (!out.prim_path.empty()) // set once UniqueChildPath succeeded
             stage->RemovePrim(pxr::SdfPath(out.prim_path));
-        
+
         return CreatePrimStatus::Failed;
     }
 }
 
 PrimDispatcher::SetActiveStatus PrimDispatcher::SetActive(const pxr::UsdStageRefPtr& stage,
-                                                          const std::string& prim_path,
-                                                          bool active)
+                                                          const std::string& prim_path, bool active)
 {
     if (!stage)
     {
@@ -575,8 +561,7 @@ PrimDispatcher::SetActiveStatus PrimDispatcher::SetActive(const pxr::UsdStageRef
     const pxr::UsdPrim prim = stage->GetPrimAtPath(path);
     if (!prim || !prim.IsDefined())
     {
-        IDTX_LOG(IDTX_WARN, "SetPrimActiveRequest prim '{}' not found on stage; ignoring.",
-                 prim_path);
+        IDTX_LOG(IDTX_WARN, "SetPrimActiveRequest prim '{}' not found on stage; ignoring.", prim_path);
         return SetActiveStatus::NotFound;
     }
 
@@ -588,8 +573,7 @@ PrimDispatcher::SetActiveStatus PrimDispatcher::SetActive(const pxr::UsdStageRef
 
     if (prim.IsActive() == active)
     {
-        IDTX_LOG(IDTX_DEBUG, "SetPrimActiveRequest for '{}' is a no-op (already active={}).",
-                 prim_path, active);
+        IDTX_LOG(IDTX_DEBUG, "SetPrimActiveRequest for '{}' is a no-op (already active={}).", prim_path, active);
         return SetActiveStatus::AlreadyInState;
     }
 
@@ -644,12 +628,10 @@ void PrimDispatcher::ReadSchemaDefaults(idtxcore::PrimType type, CreatedPrim& ou
     if (t.IsUnknown()) return;
 
     const pxr::TfToken type_name = pxr::UsdSchemaRegistry::GetSchemaTypeName(t);
-    const pxr::UsdPrimDefinition* def =
-        pxr::UsdSchemaRegistry::GetInstance().FindConcretePrimDefinition(type_name);
+    const pxr::UsdPrimDefinition* def = pxr::UsdSchemaRegistry::GetInstance().FindConcretePrimDefinition(type_name);
     if (!def) return;
 
-    const auto get_double = [&](const pxr::TfToken& name, double& value) -> bool
-    {
+    const auto get_double = [&](const pxr::TfToken& name, double& value) -> bool {
         pxr::VtValue v;
         if (def->GetAttributeFallbackValue(name, &v) && v.IsHolding<double>())
         {
@@ -661,44 +643,40 @@ void PrimDispatcher::ReadSchemaDefaults(idtxcore::PrimType type, CreatedPrim& ou
 
     switch (type)
     {
-        case idtxcore::PRIM_TYPE_CUBE:
-            out.has_size = get_double(pxr::UsdGeomTokens->size, out.size);
-            break;
-        case idtxcore::PRIM_TYPE_SPHERE:
-            out.has_radius = get_double(pxr::UsdGeomTokens->radius, out.radius);
-            break;
-        case idtxcore::PRIM_TYPE_CONE:
-        case idtxcore::PRIM_TYPE_CYLINDER:
-        case idtxcore::PRIM_TYPE_CAPSULE:
+    case idtxcore::PRIM_TYPE_CUBE:
+        out.has_size = get_double(pxr::UsdGeomTokens->size, out.size);
+        break;
+    case idtxcore::PRIM_TYPE_SPHERE:
+        out.has_radius = get_double(pxr::UsdGeomTokens->radius, out.radius);
+        break;
+    case idtxcore::PRIM_TYPE_CONE:
+    case idtxcore::PRIM_TYPE_CYLINDER:
+    case idtxcore::PRIM_TYPE_CAPSULE: {
+        out.has_height = get_double(pxr::UsdGeomTokens->height, out.height);
+        out.has_radius = get_double(pxr::UsdGeomTokens->radius, out.radius);
+        pxr::VtValue axis;
+        if (def->GetAttributeFallbackValue(pxr::UsdGeomTokens->axis, &axis) && axis.IsHolding<pxr::TfToken>())
         {
-            out.has_height = get_double(pxr::UsdGeomTokens->height, out.height);
-            out.has_radius = get_double(pxr::UsdGeomTokens->radius, out.radius);
-            pxr::VtValue axis;
-            if (def->GetAttributeFallbackValue(pxr::UsdGeomTokens->axis, &axis)
-                && axis.IsHolding<pxr::TfToken>())
-            {
-                out.axis = axis.UncheckedGet<pxr::TfToken>().GetString();
-                out.has_axis = true;
-            }
-            break;
+            out.axis = axis.UncheckedGet<pxr::TfToken>().GetString();
+            out.has_axis = true;
         }
-        case idtxcore::PRIM_TYPE_PLANE:
+        break;
+    }
+    case idtxcore::PRIM_TYPE_PLANE: {
+        out.has_width = get_double(pxr::UsdGeomTokens->width, out.width);
+        out.has_length = get_double(pxr::UsdGeomTokens->length, out.length);
+        pxr::VtValue axis;
+        if (def->GetAttributeFallbackValue(pxr::UsdGeomTokens->axis, &axis) && axis.IsHolding<pxr::TfToken>())
         {
-            out.has_width  = get_double(pxr::UsdGeomTokens->width, out.width);
-            out.has_length = get_double(pxr::UsdGeomTokens->length, out.length);
-            pxr::VtValue axis;
-            if (def->GetAttributeFallbackValue(pxr::UsdGeomTokens->axis, &axis)
-                && axis.IsHolding<pxr::TfToken>())
-            {
-                out.axis = axis.UncheckedGet<pxr::TfToken>().GetString();
-                out.has_axis = true;
-            }
-            break;
+            out.axis = axis.UncheckedGet<pxr::TfToken>().GetString();
+            out.has_axis = true;
         }
-        case idtxcore::PRIM_TYPE_XFORM:
-        case idtxcore::PRIM_TYPE_UNSPECIFIED:
-        default:
-            break;
+        break;
+    }
+    case idtxcore::PRIM_TYPE_XFORM:
+    case idtxcore::PRIM_TYPE_UNSPECIFIED:
+    default:
+        break;
     }
 }
 

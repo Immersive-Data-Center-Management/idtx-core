@@ -51,6 +51,8 @@ enum AttributeFailureReason {
   ATTRIBUTE_FAILURE_SESSION_CLOSING    = 11; // transport: session shutting down (whole request)
   ATTRIBUTE_FAILURE_PROPERTY_KIND_MISMATCH = 12; // name belongs to a relationship
   ATTRIBUTE_FAILURE_REQUEST_TOO_LARGE  = 13; // configured parseable-request/value budget exceeded
+  ATTRIBUTE_FAILURE_PERMISSION_DENIED = 14;
+  ATTRIBUTE_FAILURE_CONTENT_POLICY = 15;
 }
 
 message AttributeError {

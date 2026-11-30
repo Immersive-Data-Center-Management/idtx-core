@@ -14,10 +14,9 @@
  *
  * @tparam CrowApp  The concrete Crow @c App instantiation.
  */
-template<typename CrowApp>
-class HealthRoutes
+template <typename CrowApp> class HealthRoutes
 {
-public:
+  public:
     /**
      * @brief Construct the route helper bound to a specific controller.
      *
@@ -27,11 +26,12 @@ public:
      *                           method backs the endpoint. Must not be null.
      */
     HealthRoutes(CrowApp& app, std::shared_ptr<HealthController> healthController)
-        : m_app_(app)
-        , m_healthController_(healthController)
-    {}
+        : m_app_(app),
+          m_healthController_(healthController)
+    {
+    }
     ~HealthRoutes() = default;
-    
+
     /**
      * @brief Register @c GET /api/v1/health on the Crow application.
      *
@@ -39,14 +39,12 @@ public:
      */
     void RegisterRoutes()
     {
-        CROW_ROUTE(m_app_, "/api/v1/health")
-            .methods(crow::HTTPMethod::Get)
-            ([this](const crow::request& req)
-            {
-                return m_healthController_->GetHealth(req);
-            });
+        CROW_ROUTE(m_app_, "/api/v1/health").methods(crow::HTTPMethod::Get)([this](const crow::request& req) {
+            return m_healthController_->GetHealth(req);
+        });
     }
-private:
+
+  private:
     CrowApp& m_app_;
     std::shared_ptr<HealthController> m_healthController_;
 };

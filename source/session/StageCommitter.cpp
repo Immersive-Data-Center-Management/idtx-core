@@ -20,6 +20,7 @@
 #include <pxr/usd/usdUtils/flattenLayerStack.h>
 
 #include "ReferencePathResolver.h"
+#include "SessionPersistence.h"
 
 namespace fs = std::filesystem;
 
@@ -35,7 +36,10 @@ namespace
 struct TempDirGuard
 {
     fs::path path;
-    explicit TempDirGuard(fs::path p) : path(std::move(p)) {}
+    explicit TempDirGuard(fs::path p)
+        : path(std::move(p))
+    {
+    }
     ~TempDirGuard()
     {
         if (path.empty()) return;
@@ -48,7 +52,8 @@ bool HasExtension(const std::string& path, const char* ext)
 {
     std::string lower;
     lower.reserve(path.size());
-    for (char c : path) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    for (char c: path)
+        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
     return lower.ends_with(ext);
 }
 
@@ -68,32 +73,27 @@ bool HasExtension(const std::string& path, const char* ext)
 // it here. SetActive() already rejected prims defined across references/payloads
 // or in sublayers, so a path reaching here is always local to the flattened
 // root and safe to remove.
-void RemoveSoftDeletedPrims(const pxr::UsdStageRefPtr& stage,
-                            const pxr::SdfLayerRefPtr& merged)
+void RemoveSoftDeletedPrims(const pxr::UsdStageRefPtr& stage, const pxr::SdfLayerRefPtr& merged)
 {
     if (!stage || !merged) return;
     const pxr::SdfLayerHandle session_layer = stage->GetSessionLayer();
     if (!session_layer) return;
 
     std::vector<pxr::SdfPath> deleted;
-    session_layer->Traverse(
-        pxr::SdfPath::AbsoluteRootPath(),
-        [&](const pxr::SdfPath& p)
-        {
-            if (!p.IsPrimPath()) return;
-            const pxr::SdfPrimSpecHandle spec = session_layer->GetPrimAtPath(p);
-            if (spec && spec->HasActive() && !spec->GetActive()) deleted.push_back(p);
-        });
+    session_layer->Traverse(pxr::SdfPath::AbsoluteRootPath(), [&](const pxr::SdfPath& p) {
+        if (!p.IsPrimPath()) return;
+        const pxr::SdfPrimSpecHandle spec = session_layer->GetPrimAtPath(p);
+        if (spec && spec->HasActive() && !spec->GetActive()) deleted.push_back(p);
+    });
 
-    for (const pxr::SdfPath& path : deleted)
+    for (const pxr::SdfPath& path: deleted)
     {
         const pxr::SdfPrimSpecHandle spec = merged->GetPrimAtPath(path);
         if (!spec) continue; // already removed as part of a deleted ancestor
         const pxr::SdfPath parent_path = path.GetParentPath();
-        const pxr::SdfPrimSpecHandle parent =
-            parent_path == pxr::SdfPath::AbsoluteRootPath()
-                ? merged->GetPseudoRoot()
-                : merged->GetPrimAtPath(parent_path);
+        const pxr::SdfPrimSpecHandle parent = parent_path == pxr::SdfPath::AbsoluteRootPath()
+                                                  ? merged->GetPseudoRoot()
+                                                  : merged->GetPrimAtPath(parent_path);
         if (parent) parent->RemoveNameChild(spec);
     }
 }
@@ -118,46 +118,37 @@ void RemoveSoftDeletedPrims(const pxr::UsdStageRefPtr& stage,
 //     either way, and the relative form would silently break if the uploads
 //     directory moved. This also covers sidecar-authored absolute paths (which
 //     resolve under the uploads root) without any special case.
-static pxr::UsdUtilsResolveAssetPathFn MakeRootRelativeResolver(const fs::path& dest_dir,
-                                                                const fs::path& uploads_root)
+static pxr::UsdUtilsResolveAssetPathFn MakeRootRelativeResolver(const fs::path& dest_dir, const fs::path& uploads_root)
 {
-    return [dest_dir, uploads_root](const pxr::SdfLayerHandle& sourceLayer,
-                                    const std::string& assetPath) -> std::string
-    {
-        const std::string def =
-            pxr::UsdUtilsFlattenLayerStackResolveAssetPath(sourceLayer, assetPath);
-        const fs::path def_path(def);
-        if (!def_path.is_absolute()) return def; // URI / search path / package-internal
+    return
+        [dest_dir, uploads_root](const pxr::SdfLayerHandle& sourceLayer, const std::string& assetPath) -> std::string {
+            const std::string def = pxr::UsdUtilsFlattenLayerStackResolveAssetPath(sourceLayer, assetPath);
+            const fs::path def_path(def);
+            if (!def_path.is_absolute()) return def; // URI / search path / package-internal
 
-        // Only re-anchor server-hosted assets under the uploads root; any other
-        // absolute path is left untouched (see the note above).
-        if (!ReferencePathResolver::IsUnderRoot(def_path, uploads_root)) return def;
+            // Only re-anchor server-hosted assets under the uploads root; any other
+            // absolute path is left untouched (see the note above).
+            if (!ReferencePathResolver::IsUnderRoot(def_path, uploads_root)) return def;
 
-        const std::string rel = ReferencePathResolver::ToAnchoredRelative(def_path, dest_dir);
-        return rel.empty() ? def : rel; // "" => no relative relation: keep absolute
-    };
+            const std::string rel = ReferencePathResolver::ToAnchoredRelative(def_path, dest_dir);
+            return rel.empty() ? def : rel; // "" => no relative relation: keep absolute
+        };
 }
 
-
-bool StageCommitter::Commit(const pxr::UsdStageRefPtr& stage,
-                            const std::string& original_path,
-                            const fs::path& uploads_root,
-                            std::string& out_error)
+bool StageCommitter::Commit(const pxr::UsdStageRefPtr& stage, const std::string& original_path,
+                            const fs::path& uploads_root, std::string& out_error)
 {
     if (!stage)
     {
         out_error = "null stage";
         return false;
     }
-    if (HasExtension(original_path, ".usdz"))
-        return CommitUsdz(stage, original_path, uploads_root, out_error);
+    if (HasExtension(original_path, ".usdz")) return CommitUsdz(stage, original_path, uploads_root, out_error);
     return CommitFlat(stage, original_path, uploads_root, out_error);
 }
 
-bool StageCommitter::CommitFlat(const pxr::UsdStageRefPtr& stage,
-                                const std::string& original_path,
-                                const fs::path& uploads_root,
-                                std::string& out_error)
+bool StageCommitter::CommitFlat(const pxr::UsdStageRefPtr& stage, const std::string& original_path,
+                                const fs::path& uploads_root, std::string& out_error)
 {
     // Merge the composed layer stack (sidecar session layer over the root
     // layer stack) into a single layer, preserving all composition arcs. The
@@ -179,8 +170,7 @@ bool StageCommitter::CommitFlat(const pxr::UsdStageRefPtr& stage,
     // Write to a temp sibling first, then atomically rename over the original
     // so a failed/partial export can never truncate the source file. Preserve
     // the original extension so the on-disk encoding (.usda vs .usdc) is kept.
-    const fs::path tmp = dst.parent_path() /
-        ("." + dst.stem().string() + "_idtx_commit" + dst.extension().string());
+    const fs::path tmp = dst.parent_path() / ("." + dst.stem().string() + "_idtx_commit" + dst.extension().string());
 
     std::error_code ec;
     fs::remove(tmp, ec); // best-effort pre-clean
@@ -193,11 +183,8 @@ bool StageCommitter::CommitFlat(const pxr::UsdStageRefPtr& stage,
         return false;
     }
 
-    fs::rename(tmp, dst, ec);
-    if (ec)
+    if (!SessionPersistence::AtomicReplace(tmp, dst, out_error))
     {
-        out_error = "atomic rename '" + tmp.string() + "' -> '" + dst.string()
-                  + "' failed: " + ec.message();
         std::error_code rmec;
         fs::remove(tmp, rmec);
         return false;
@@ -207,10 +194,8 @@ bool StageCommitter::CommitFlat(const pxr::UsdStageRefPtr& stage,
     return true;
 }
 
-bool StageCommitter::CommitUsdz(const pxr::UsdStageRefPtr& stage,
-                                const std::string& original_path,
-                                const fs::path& uploads_root,
-                                std::string& out_error)
+bool StageCommitter::CommitUsdz(const pxr::UsdStageRefPtr& stage, const std::string& original_path,
+                                const fs::path& uploads_root, std::string& out_error)
 {
     // External (non-package) references are re-anchored relative to the usdz
     // package's directory; package-internal paths fall through unchanged.
@@ -225,8 +210,7 @@ bool StageCommitter::CommitUsdz(const pxr::UsdStageRefPtr& stage,
     RemoveSoftDeletedPrims(stage, merged);
 
     const fs::path dst(original_path);
-    const fs::path tmpDir = dst.parent_path() /
-        ("." + dst.stem().string() + "_idtx_commit_tmp");
+    const fs::path tmpDir = dst.parent_path() / ("." + dst.stem().string() + "_idtx_commit_tmp");
 
     std::error_code ec;
     fs::remove_all(tmpDir, ec); // best-effort
@@ -272,8 +256,7 @@ bool StageCommitter::CommitUsdz(const pxr::UsdStageRefPtr& stage,
                 out_error = "could not open '" + outFile.string() + "' for writing";
                 return false;
             }
-            if (dataSize > 0)
-                ofs.write(dataPtr, static_cast<std::streamsize>(dataSize));
+            if (dataSize > 0) ofs.write(dataPtr, static_cast<std::streamsize>(dataSize));
             fileOrder.push_back(name);
         }
     }
@@ -298,8 +281,7 @@ bool StageCommitter::CommitUsdz(const pxr::UsdStageRefPtr& stage,
 
     // 3) Re-zip every entry (root layer first) into a temp package, then
     //    atomically rename over the original.
-    const fs::path tmpPkg = dst.parent_path() /
-        ("." + dst.stem().string() + "_idtx_commit.usdz");
+    const fs::path tmpPkg = dst.parent_path() / ("." + dst.stem().string() + "_idtx_commit.usdz");
     fs::remove(tmpPkg, ec);
     {
         pxr::SdfZipFileWriter writer = pxr::SdfZipFileWriter::CreateNew(tmpPkg.string());
@@ -308,7 +290,7 @@ bool StageCommitter::CommitUsdz(const pxr::UsdStageRefPtr& stage,
             out_error = "could not create usdz '" + tmpPkg.string() + "'";
             return false;
         }
-        for (const std::string& name : fileOrder)
+        for (const std::string& name: fileOrder)
         {
             const fs::path absPath = tmpDir / name;
             if (writer.AddFile(absPath.string(), name).empty())
@@ -329,11 +311,8 @@ bool StageCommitter::CommitUsdz(const pxr::UsdStageRefPtr& stage,
         }
     }
 
-    fs::rename(tmpPkg, dst, ec);
-    if (ec)
+    if (!SessionPersistence::AtomicReplace(tmpPkg, dst, out_error))
     {
-        out_error = "atomic rename '" + tmpPkg.string() + "' -> '" + dst.string()
-                  + "' failed: " + ec.message();
         std::error_code rmec;
         fs::remove(tmpPkg, rmec);
         return false;

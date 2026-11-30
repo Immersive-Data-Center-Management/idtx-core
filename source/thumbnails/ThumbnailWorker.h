@@ -40,7 +40,7 @@ class ThumbnailWorker
 {
     IDTX_LOG_CATEGORY("ThumbnailWorker")
 
-public:
+  public:
     /**
      * @brief Construct a worker that dispatches jobs to @p generator.
      *
@@ -50,13 +50,16 @@ public:
     explicit ThumbnailWorker(std::shared_ptr<ThumbnailGenerator> generator);
     ~ThumbnailWorker();
 
-    ThumbnailWorker(const ThumbnailWorker&)            = delete;
+    ThumbnailWorker(const ThumbnailWorker&) = delete;
     ThumbnailWorker& operator=(const ThumbnailWorker&) = delete;
 
     /**
      * @brief File extension produced by the underlying generator (with dot).
      */
-    const char* Extension() const noexcept { return m_generator_->Extension(); }
+    const char* Extension() const noexcept
+    {
+        return m_generator_->Extension();
+    }
 
     /**
      * @brief Schedule a thumbnail-generation job.
@@ -72,7 +75,7 @@ public:
      */
     std::size_t PendingCount() const;
 
-private:
+  private:
     struct Job
     {
         std::filesystem::path usd_file;
@@ -83,11 +86,11 @@ private:
 
     std::shared_ptr<ThumbnailGenerator> m_generator_;
 
-    mutable std::mutex           m_mutex_;
-    std::condition_variable      m_cv_;
-    std::deque<Job>              m_queue_;
-    std::atomic<bool>            m_stop_{false};
-    std::thread                  m_thread_;
+    mutable std::mutex m_mutex_;
+    std::condition_variable m_cv_;
+    std::deque<Job> m_queue_;
+    std::atomic<bool> m_stop_{false};
+    std::thread m_thread_;
 };
 
 } // namespace thumbnails

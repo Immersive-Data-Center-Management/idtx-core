@@ -1,7 +1,7 @@
 /**
  * @file main.cpp
  * @brief Entrypoint into the IDTX-Core Backend Server
- * 
+ *
  */
 
 #include "app/Application.h"
@@ -10,14 +10,16 @@
 // static instance of the specialized logger to be used for the lifetime of the app
 static idtx::utils::IDTXCoreLogger g_logger;
 
-int main() {
+int main()
+{
     // setup the logger
     idtx::utils::Log::set_logger(&g_logger);
-    
+
     // Load .env file if present — only fills in variables not already set in the environment
     EnvironmentUtils::load_dotenv();
-    
-    try {
+
+    try
+    {
         idtx::core::Application application;
         if (!application.Initialize())
         {
@@ -25,10 +27,12 @@ int main() {
             return 1;
         }
         application.Run();
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e)
+    {
         IDTX_LOGF(IDTX_ERROR, "Application error: {}", e.what());
         return 1;
     }
-    
+
     return 0;
 }

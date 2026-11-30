@@ -55,6 +55,8 @@ OAUTH_CLIENT_ID=
 ```
 
 For local testing without authentication, set `IDTX_INSECURE_DISABLE_AUTH=true` or `1`. When authentication is disabled, `OIDC_WELLKNOWN_URL` and `OIDC_AUDIENCES` are not required. Authentication remains enabled by default; do not set this insecure option in production.
+This development bypass supports legacy sessions only. Managed stages and sessions
+using the `embedded-v1` profile require a verified, unexpired bearer token.
 
 The default port of the server is `8080`. The `.env` setting `SERVER_PORT=<other port>` allows to override this default setting.
 
@@ -77,6 +79,16 @@ In addition to the `idtx-core` executable this will generate the `idtx-core-test
 
 ### Current Available Endpoints
 
+The opt-in `embedded-v1` collaboration profile adds managed stages, authenticated
+memberships, constrained scene authoring, runtime presence and persistent workspace
+checkpoints. See the [implementation analysis and API contract](docs/embedded-collaboration-contract.md),
+the [protocol discovery reference](docs/protocol-discovery.md),
+and [runtime presence protocol](docs/runtime-presence-v1.md) for usage, compatibility,
+durability guarantees and supported limits. Session creation defaults to `profile: "legacy"`.
+Both profiles use the existing session infrastructure; `mode` (such as
+`collaborative_runtime`), `profile`, membership features/permissions and persistence
+policy are separate settings.
+
 | Path                               | Authentication | Methods | Description |
 |------------------------------------|----------------|---------|-------------|
 | `/api/v1/auth/login`               | No             | POST    | Expects a username and password to authenticate against the provided IDP and hand out a JWT to be used for endpoints requiring authentication. |
@@ -87,11 +99,24 @@ In addition to the `idtx-core` executable this will generate the `idtx-core-test
 | `/api/v1/upload`                   | Yes            | POST    | Upload a USD file (`.usd`, `.usda`, `.usdc`, `.usdz`). See below. |
 | `/api/v1/thumbnail/<path>`         | Yes            | HEAD    | Return 200 if a thumbnail image has been generated for the USD file at `<path>`. |
 | `/api/v1/thumbnail/<path>`         | Yes            | GET     | Returns the thumbnail image (PNG) generated for the USD file at `<path>`. |
-| `/api/v1/sessions`                 | Yes            | GET     | Returns a list of current active multi-user sessions |
-| `/api/v1/sessions`                 | Yes            | POST    | Create a new multi-user session for a specific USD file. The file path is given as JSON request body like `{ "usd_file": "scenes/foo.usda" }`. The session stores it in canonical form (decoded, without `./` or repeated `/`), and every response and websocket message names the file that way. |
-| `/api/v1/sessions/<string>`        | Yes            | GET     | Retreive details for the given multi-user session |
-| `/api/v1/sessions/<string>/commit` | Yes            | POST    | Commit session changes (single/collab-edit) to the original USD file, attached to the session. |
-| `/api/v1/sessions/<string>`        | Yes            | DELETE  | Tear down a given multi-user session and "disconnect" all clients. |
+| `/api/v1/protocol`                | Yes            | GET     | Discover supported profiles, modes, features, operations and limits. Add `?session_id=<id>` to include that session's descriptor and the caller's permissions. |
+| `/api/v1/stages`                  | Yes            | GET     | List accessible stages with stable managed IDs, revisions, permissions and eligibility. Supports `eligible`, `name_contains`, `offset` and `limit` filters/pagination. |
+| `/api/v1/stages`                  | Yes            | POST    | Create a managed empty `/World` stage with an owner and optional ACL. Requires `name` and an `idempotency_key` (or `Idempotency-Key` header). |
+| `/api/v1/sessions`                | Yes            | GET     | List sessions visible to the caller, including each session's `mode` and `profile`. Optional `?mode=<mode>` filters the list. |
+| `/api/v1/sessions`                | Yes            | POST    | Create a session from `usd_file` or `stage_id`. Accepts `mode`, `profile`, `persistence_policy` and `auto_commit`; see the flow below for `embedded-v1`. File paths are returned in canonical form (decoded, without `./` or repeated `/`). |
+| `/api/v1/sessions/<id>`           | Yes            | GET     | Retrieve the session descriptor, including its profile, revisions and persistence state. Optional `?mode=<mode>` verifies the stored mode. |
+| `/api/v1/sessions/<id>/join`      | Yes            | POST    | Admit an `embedded-v1` member after checking profile, mode, features, role and permissions. Returns membership/client IDs, expiry and an authorized WebSocket URL. |
+| `/api/v1/sessions/<id>/memberships/<member>` | Yes | DELETE | Revoke an `embedded-v1` membership. Requires membership ownership and read permission, or session management permission. |
+| `/api/v1/sessions/<id>/checkpoint` | Yes           | POST    | Save a durable checkpoint of a `persistent_workspace` session without publishing to the source USD file. Requires management permission for `embedded-v1`. |
+| `/api/v1/sessions/<id>/commit`    | Yes            | POST    | Publish session overrides to the source USD file. `embedded-v1` requires management permission, `base_revision` and an idempotency key. |
+| `/api/v1/sessions/<id>/operations/<operation>` | Yes | GET  | Retrieve the retained status of a checkpoint or publish operation. Requires management permission for `embedded-v1`. |
+| `/api/v1/sessions/<id>/memberships/<member>/requests/<request>` | Yes | GET | Look up retained `embedded-v1` mutation evidence for the caller's membership and request ID. A missing receipt leaves the outcome unknown. |
+| `/api/v1/sessions/<id>`           | Yes            | DELETE  | End the session and disconnect its clients. Requires management permission for `embedded-v1`. |
+| `/ws`                           | Yes            | GET (WebSocket upgrade) | Exchange binary protobuf scene messages. `embedded-v1` requires prior REST admission and also uses JSON text frames for collaboration metadata and negotiated presence. |
+
+Authentication above assumes JWT validation is enabled. Session and stage ACLs
+add permission checks for `embedded-v1`; disabling authentication does not bypass
+those checks.
 
 #### Uploading USD files
 
@@ -169,26 +194,176 @@ Relevant environment variables:
 | `IDTX_THUMBNAIL_ENABLED`   | `true`         | Set to `false`/`0` to disable thumbnail generation entirely. |
 | `IDTX_THUMBNAIL_SIZE`      | `256`          | Pixel edge length of the generated thumbnail (square). |
 
+#### Creating and joining an `embedded-v1` session
+
+Send `Authorization: Bearer <JWT>` on REST requests and the WebSocket upgrade.
+Send `Content-Type: application/json` for the JSON bodies below. The examples use
+a runtime participant; an editing client can use the variation described after admission.
+
+1. **Discover capabilities.** Call `GET /api/v1/protocol` and check that
+   `profiles` includes `embedded-v1` and the server supports the required features.
+   To join an existing session, skip stage/session creation and retrieve
+   `GET /api/v1/sessions/<id>` or `GET /api/v1/protocol?session_id=<id>`.
+   The session's own `profile` and `mode` determine its admission flow; the global
+   capability list only describes what the server supports.
+
+2. **Select or create a managed stage.** List eligible stages with
+   `GET /api/v1/stages?eligible=true&offset=0&limit=50`, or send
+   `POST /api/v1/stages`:
+
+   ```json
+   {
+     "name": "Workshop",
+     "template": "empty",
+     "idempotency_key": "create-workshop-1"
+   }
+   ```
+
+   Use the returned `stage_id`. Retrying the same stage creation with the same
+   key and body returns the same stage. The creator owns it; to admit other
+   users, supply an `acl` in the creation body mapping their JWT subjects to
+   `read`, `edit`, `manage`, `presence_read` and `presence_publish` grants as needed.
+   Sessions inherit the stage's owner and ACL. Existing multipart uploads retain
+   their legacy policy; `embedded-v1` requires a managed, eligible stage.
+
+3. **Create the session.** Send `POST /api/v1/sessions`:
+
+   ```json
+   {
+     "stage_id": "<stage-id>",
+     "profile": "embedded-v1",
+     "mode": "collaborative_runtime",
+     "persistence_policy": "persistent_workspace"
+   }
+   ```
+
+   The response supplies `session_id`, `profile`, `mode`, permissions, available
+   features, revisions and `join_url`. The session descriptor's `ws_url` remains
+   `null`; admission returns a separate, member-specific `ws_url`.
+   Persistence is independent of mode; use `ephemeral` for a temporary
+   session (also the default when `persistence_policy` is omitted).
+
+4. **Obtain a membership.** Send `POST /api/v1/sessions/<id>/join`, using the
+   session's stored mode and profile:
+
+   ```json
+   {
+     "profile": "embedded-v1",
+     "mode": "collaborative_runtime",
+     "role": "participant",
+     "required_features": [
+       "canonical_results_v1",
+       "snapshot_v1",
+       "runtime_presence_v1"
+     ]
+   }
+   ```
+
+   Admission checks the caller's rights and returns `membership_id`, `client_id`,
+   `expires_at`, effective permissions, negotiated features and a `ws_url` such as:
+
+   ```text
+   /ws?sid=<id>&membership_id=<member>&mode=collaborative_runtime&profile=embedded-v1
+   ```
+
+   Runtime participants require `read` and `presence_publish` permission and must
+   request `runtime_presence_v1`; receiving other participants' presence also
+   requires `presence_read`. For shared editing, create/join with
+   `mode: "collaborative_edit"`, `role: "observer"` and omit
+   `runtime_presence_v1`. Scene editing follows the `edit` permission independently
+   of the role. Runtime observers can request presence with `presence_read`
+   permission without publishing a pose.
+
+5. **Open the returned WebSocket URL.** Resolve it against the server using
+   `ws://` or `wss://` and authenticate as the same JWT subject that obtained the
+   membership. A membership binds to one socket at a time. The server initiates
+   the handshake; the client does not need to send a `Handshake` request.
+
+The server sends the following initialization messages on that socket:
+
+| Order | Frame | Client action |
+|-------|-------|---------------|
+| 1 | JSON text `collaboration.handshake` | Check `profile`, `mode`, membership/client IDs, permissions, negotiated features, `epoch` and participation role. Runtime presence metadata includes the connection `incarnation`. |
+| 2 | Optional JSON text `presence.roster` | Initialize the roster when presence was negotiated and the caller has `presence_read`. |
+| 3 | Binary protobuf `BaseMessage.handshake` | Read the source `usd_uri`/`usd_path` and verify `profile`, `mode` and membership metadata. Fetch/load the source USD and apply the session snapshot over it. |
+| 4 | Binary scene snapshot, ending with `SnapshotComplete` | Apply the replayed content and record its sequence, epoch, source revision and durable watermark. Finish applying/loading the content before enabling scene-dependent actions or authoring. |
+
+Buffer scene frames as needed while loading the source. Live scene broadcasts can
+arrive before the queued snapshot; the snapshot supersedes them. Presence messages
+are JSON text frames on the same socket and are handled separately from binary
+scene messages.
+
+A runtime participant also sends `presence.activate` using the handshake's
+`incarnation` and a new publication `generation`, then publishes a valid
+`presence.pose`. Participant readiness requires both applied content through
+`SnapshotComplete` and an accepted pose reporting `presence_ready: true`. Observer
+and inactive roles have no initial-pose requirement. Follow the
+[runtime presence protocol](docs/runtime-presence-v1.md) for pose format, heartbeats
+and lease renewal. Presence is transient and is excluded from USD edits, checkpoints
+and commits.
+
+For a `legacy` session, connect directly to its descriptor's `ws_url`
+(`/ws?sid=<id>`); there is no REST membership admission or JSON collaboration
+handshake. The current server sets the protobuf `Handshake.profile` for both
+profiles. Older servers omit it, so clients supporting the old protocol can treat
+a missing REST profile or empty protobuf profile as legacy. Treat unknown profile
+values as unsupported.
+
+#### Saving and leaving a session
+
+An acknowledged scene edit has been applied in memory. For a durable workspace
+save, a manager calls `POST /api/v1/sessions/<id>/checkpoint`; this requires
+`persistence_policy: "persistent_workspace"` and preserves the source USD file.
+To publish overrides into the source, call `POST /api/v1/sessions/<id>/commit`:
+
+```json
+{
+  "base_revision": "<base_revision from the REST session descriptor>",
+  "idempotency_key": "publish-workshop-1"
+}
+```
+
+Both operations return `200` on completion or `202` while pending, with an
+`operation_id` and `status_url`. Poll that URL until the operation completes;
+HTTP `200` from the status endpoint alone does not mean the operation succeeded.
+Use a completed checkpoint's `durable_seq` as the save watermark. For a lost publish
+response, reuse the same idempotency key and base revision. A
+`409 source_version_conflict` means the source changed; `409 nothing_to_commit`
+means there are no overrides to publish. REST `base_revision` is the publication
+precondition; the handshake/snapshot revision identifies the currently composed
+source and can differ after another writer publishes.
+
+Leave/revoke a membership with
+`DELETE /api/v1/sessions/<id>/memberships/<member>`. Ending the whole session uses
+`DELETE /api/v1/sessions/<id>` and requires `manage` permission. Leaving a membership
+does not publish or delete the session. Persistent workspaces survive empty periods
+and server restart; clients reauthenticate and obtain fresh memberships after
+restart. `auto_commit` is a separate, explicit choice for publication on teardown.
+
 #### Real-time session protocol
 
-Clients join a session via a websocket at `/ws?sid=<session id>` and exchange binary `idtxcore.BaseMessage` protobuf frames (see `shared/proto_messages/`).
+After admission using the appropriate profile flow above, clients exchange binary
+`idtxcore.BaseMessage` protobuf scene frames (see `shared/proto_messages/`).
+`embedded-v1` additionally uses JSON text frames for collaboration metadata and
+negotiated runtime presence.
 
 - **Server-authoritative order.** Every session processes its commands (transform updates, joins, commits, reloads) strictly one at a time, in the order the server received them. The resulting order is the same for all clients.
-- **`server_seq`.** A per-session version counter, incremented once for every stage change the server applies and for every correction. `TransformBroadcast`, `Ack` and `SnapshotComplete` carry the `server_seq` of the state they describe. The values a client receives never go down, but several messages can share one value (an update's `Ack` and its broadcasts, all frames of a join snapshot), and there can be gaps (corrections sent to other clients). `0` means "no state": it is used by messages that do not reflect state and by Acks of rejected updates (`queue_full`, `session_closing`); clients ignore it for ordering.
+- **`server_seq`.** A per-session version counter, incremented once for every stage change the server applies and for every correction. `TransformBroadcast`, `Ack` and `SnapshotComplete` carry the `server_seq` of the state they describe. Within the current session epoch, the values a client receives never go down, but several messages can share one value (an update's `Ack` and its broadcasts, all frames of a join snapshot), and there can be gaps (corrections sent to other clients). `0` means "no state": it is used by messages that do not reflect state and by Acks of rejected updates (`queue_full`, `session_closing`); clients ignore it for ordering.
 - **Base of an update.** On a `TransformUpdate`, `BaseMessage.server_seq` is the base: the highest `server_seq` the client had received and applied when it created the update. The server is authoritative, so an update made on an outdated state is rejected: `stale` if the prim was changed by someone else (another client or a reload) after the base, `invalid_base` if the base is higher than any `server_seq` sent to that client. A client's own earlier updates never make its update stale, so a drag is not rejected by itself; two clients dragging the same prim take turns about once per round trip. A base of `0` is checked like any other value, so a client that does not send a base gets `stale` once someone else has changed the prim.
-- **`request_id`.** Set by the client on each `TransformUpdate` (e.g. a per-connection counter) and echoed in the matching `Ack`. Each update gets exactly one `Ack`, which is sent after the broadcasts the update triggered. Broadcasts are not sent back to the originating client. On a `SnapshotRequest` it is echoed in the `SnapshotComplete` that ends the requested snapshot.
-- **Ack errors.** `stale` and `invalid_base` (see above; the update was not applied), `apply_failed` (the update could not be applied; the prim is unchanged), `queue_full` (the session's command queue is full; the update was dropped) and `session_closing` (the session is being torn down; the update was dropped).
+- **`request_id` and authoritative results.** Set by the client and echoed in the matching response. For `embedded-v1`, mutation IDs must be positive and increase per membership across mutation types; results also carry `origin_membership_id` and `epoch`. On first execution, a transform request receives an `Ack` after any broadcasts it triggered. Legacy transform broadcasts omit the sender; `embedded-v1` sends the canonical transform to the sender too. On a `SnapshotRequest`, the ID is echoed in the `SnapshotComplete` that ends the requested snapshot.
+- **Mutation receipts.** An identical duplicate `embedded-v1` mutation returns retained `MutationReceipt` evidence instead of executing again. Its enclosed historical frames must not be applied as new scene deltas. After a lost response, the originating principal can query `/api/v1/sessions/<id>/memberships/<member>/requests/<request>` for retained evidence. A missing receipt leaves the outcome unknown and does not justify retrying a non-idempotent action with a new ID.
+- **Ack errors.** `stale` and `invalid_base` (see above; the update was not applied), `apply_failed` (the update could not be applied; the prim is unchanged), `queue_full` (the session's command queue is full; the update was dropped) and `session_closing` (the session is being torn down; the update was dropped). `embedded-v1` also validates membership, edit permission, content policy and mutation IDs; clients must handle those rejections.
 - **Corrections.** After `apply_failed` or `queue_full` the server sends the prim's current state to the rejected client only, as a `TransformBroadcast` with a new `server_seq` (the stage does not change). Updates of that prim the client sent before it received the correction are rejected as `stale`, so the correction is what the client ends with. Nothing is sent for a prim that does not exist.
-- **Client rules.** Keep the highest `server_seq` received in any message (broadcast, `SnapshotComplete`, `Ack`) once the message has been applied, and send it as the base of every `TransformUpdate`. Do not send updates before `SnapshotComplete`. Show local changes immediately and apply every `TransformBroadcast` (snapshot, live, correction) in arrival order, which is the server order. Acks need no action: after `stale` the newer state has arrived or is on its way, after `apply_failed` or `queue_full` a correction follows, `session_closing` means the session is gone, and `invalid_base` indicates a client bug. With these rules the last message a client receives for a prim carries the server state of that prim. They rely on absolute (last-write-wins) transforms; relative edits would need client-side prediction.
-- **Snapshot.** After the `Handshake`, a joining client receives a snapshot of the session's state: one `TransformBroadcast` per prim with session overrides, one `SetPrimAttributesBroadcast` per prim with authored attribute defaults (plus the creation and `active=false` frames of prims the session created or deleted), followed by `SnapshotComplete`, all carrying the same `server_seq` (which can be `0` for a resumed session before any live mutation — such frames are still applied in arrival order). Live broadcasts can arrive before the snapshot; the snapshot frames supersede them. A client can ask for the same snapshot at any time with `SnapshotRequest`; it is taken in the session's command order, and its `SnapshotComplete` echoes the request's `request_id` (it is `0` after a join). A request the session cannot accept is answered with a not-ok `Ack` (`queue_full`, `session_closing`) instead.
-- **Attribute authoring.** `SetPrimAttributesRequest` authors a bounded batch of arbitrary typed attribute default values on one prim (scope: default values on active, defined prims; transforms go through `TransformUpdate` and are rejected here). The server validates each attribute, authors the valid subset into the session layer under one `server_seq`, echoes the authored subset to **every** client including the initiator as a `SetPrimAttributesBroadcast` (ordered echoes establish authoritative values — there is no base/staleness check), and sends the initiator one `SetPrimAttributesAck` listing **only** the attributes that failed (empty `failed` = full success; every attribute failed = nothing authored, including transport rejections `queue_full` / `session_closing` / `request_too_large`, which carry `server_seq` `0`). Per-attribute failure reasons are a typed enum (`AttributeFailureReason`). Partial success is not semantic atomicity. Attribute-only changes advance the global `server_seq` but are **not** part of the transform-conflict domain, so they never stale an in-flight transform on the same prim. The initiator reconciles the ack against its pending edits and the authoritative broadcast; a missing ack (timeout/disconnect) is an unknown outcome to recover by resnapshot, never a licence to blindly retry.
+- **Client rules.** Keep the highest `server_seq` received in any message (broadcast, `SnapshotComplete`, `Ack`) once the message has been applied, and send it as the base of every `TransformUpdate`. If `epoch` changes after recovery, reset the sequence baseline and resynchronize from the new snapshot; the restored durable sequence may be lower than before the restart. Do not send updates before `SnapshotComplete`. Show local changes immediately and apply every `TransformBroadcast` (snapshot, live, correction) in arrival order, which is the server order. Use acks to resolve pending edits: after `stale` the newer state has arrived or is on its way, after `apply_failed` or `queue_full` a correction follows, `session_closing` means the session is gone, and `invalid_base` indicates a client bug. Handle permission and content-policy failures explicitly. With these rules the last message a client receives for a prim carries the server state of that prim. They rely on absolute (last-write-wins) transforms; relative edits would need client-side prediction.
+- **Snapshot.** After the `Handshake`, a joining client receives a snapshot of the session's state: one `TransformBroadcast` per prim with session overrides, one `SetPrimAttributesBroadcast` per prim with authored attribute defaults, creation frames, and explicit authored active-state frames (`true` or `false`), followed by `SnapshotComplete`. All carry the same `server_seq`, which can be `0`; snapshot frames are still applied in arrival order. For `embedded-v1`, completion also supplies `epoch`, the currently composed source's `base_revision` and `durable_seq`. Live broadcasts can arrive before the snapshot; the snapshot frames supersede them. A client can ask for the same snapshot at any time with `SnapshotRequest`; it is taken in the session's command order, and its `SnapshotComplete` echoes the request's `request_id` (it is `0` after a join). A request the session cannot accept is answered with a not-ok `Ack` (`queue_full`, `session_closing`) instead.
+- **Attribute authoring.** `SetPrimAttributesRequest` authors a bounded batch of typed attribute default values on one prim (scope: default values on active, defined prims; transforms go through `TransformUpdate` and are rejected here). `embedded-v1` additionally enforces its property allowlist and content restrictions, advertised by `/api/v1/protocol`. The server validates each attribute, authors the valid subset into the session layer under one `server_seq`, echoes the authored subset to **every** client including the initiator as a `SetPrimAttributesBroadcast` (ordered echoes establish authoritative values — there is no base/staleness check), and sends the initiator one `SetPrimAttributesAck` listing **only** the attributes that failed (empty `failed` = full success; every attribute failed = nothing authored, including transport rejections `queue_full` / `session_closing` / `request_too_large`, which carry `server_seq` `0`). Per-attribute failure reasons are a typed enum (`AttributeFailureReason`). Partial success is not semantic atomicity. Attribute-only changes advance the global `server_seq` but are **not** part of the transform-conflict domain, so they never stale an in-flight transform on the same prim. The initiator reconciles the ack against its pending edits and the authoritative broadcast; a missing ack (timeout/disconnect) is an unknown outcome to recover by resnapshot or retained mutation evidence, never a licence to blindly retry.
 - **Layer reload.** When a file the session's stage uses changes on the server (a commit of any session, or an upload replacing it), the server reloads it and sends `LayerReloaded` with the file's `usd_path` and `usd_uri` (built like the `Handshake`'s). `usd_path` is the file's canonical path relative to the uploads root: decoded, without `./` or repeated `/`, and the same whatever spelling a session or a reference used for it. Clients should therefore resolve their own references to the same canonical form to match it. This covers the session's root file and every file it sublayers, references or payloads. Edits of prims the reloaded file no longer has are dropped from the session. The client then:
   1. re-fetches that one file, bypassing any cached copy, and rebuilds what it shows from it. While it does, it can ignore stage frames (transform, creation and active broadcasts): the file and the snapshot below supersede them. A further `LayerReloaded` for another file is noted and handled the same way.
   2. sends `SnapshotRequest`, because a rebuilt stage no longer holds the session's edits, and processes frames normally again.
   3. sends no updates until the `SnapshotComplete` with its `request_id` has arrived, and takes the base of its next updates from it.
 
   The reload sends no per-prim frames, so a client must handle `LayerReloaded` this way to show the reloaded file.
-- **Commit.** `POST /api/v1/sessions/<id>/commit` is queued behind all previously received updates. It answers `200` with `{"committed": true}` once the file is written and every session using it has been updated, `409 nothing_to_commit`, `503 unavailable` when nothing was queued (the session is shutting down, its queue is full, or another commit or upload of an existing file is still writing; retrying later may succeed), or `202` with `{"committed": false, "pending": true}` when the commit is queued but did not finish within 30 seconds. A pending commit still runs; do not retry it.
+- **Commit.** `POST /api/v1/sessions/<id>/commit` is queued behind previously accepted updates. For `embedded-v1`, management permission, the REST session's `base_revision` and an idempotency key are required; missing revision/key yields `428 base_revision_required` / `400 idempotency_key_required`. Completion returns `200` with `committed: true`; pending work returns `202` with `pending: true` and a `status_url` to poll. A pending commit still runs; do not start another publication while waiting. A lost response can be retried with the same key and revision. `409 nothing_to_commit` is distinct from `409 source_version_conflict`; `503 unavailable` means no new commit was queued. After publication, process `LayerReloaded` and the requested snapshot before resuming authoring.
 
 | Variable               | Default          | Meaning                                                                                                                        |
 |------------------------|------------------|--------------------------------------------------------------------------------------------------------------------------------|

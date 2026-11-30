@@ -18,67 +18,70 @@
  */
 #pragma once
 
+#include <chrono>
+
 #include <crow/common.h>
 
 #include "controller/FileServingController.h"
+#include "middleware/JwtAuthHandler.h"
 
-template<typename CrowApp>
-class FileServingRoutes
+template <typename CrowApp> class FileServingRoutes
 {
-public:
+  public:
     FileServingRoutes(CrowApp& app, std::shared_ptr<FileServingController> fileController)
-        : m_app_(app)
-        , m_fileController_(std::move(fileController))
-    {}
+        : m_app_(app),
+          m_fileController_(std::move(fileController))
+    {
+    }
 
     ~FileServingRoutes() = default;
 
     void RegisterRoutes()
     {
         // Route to list available USD files.
-        CROW_ROUTE(m_app_, "/api/v1/files")
-            .methods(crow::HTTPMethod::Get)
-            ([this](const crow::request& req) {
-                return m_fileController_->GetFileList(req);
-            });
+        CROW_ROUTE(m_app_, "/api/v1/files").methods(crow::HTTPMethod::Get)([this](const crow::request& req) {
+            return m_fileController_->GetFileList(req, Principal(req));
+        });
 
         // Route to test for file existence using a HEAD request.
         CROW_ROUTE(m_app_, "/api/v1/download/<path>")
-            .methods(crow::HTTPMethod::Head)
-            ([this](const std::string& filepath) {
-                return m_fileController_->FileExists(filepath);
+            .methods(crow::HTTPMethod::Head)([this](const crow::request& req, const std::string& filepath) {
+                return m_fileController_->FileExists(filepath, Principal(req));
             });
 
         // Route to serve a single file to the client.
         CROW_ROUTE(m_app_, "/api/v1/download/<path>")
-            .methods(crow::HTTPMethod::Get)
-            ([this](const std::string& filepath) {
-                return m_fileController_->ServeFile(filepath);
+            .methods(crow::HTTPMethod::Get)([this](const crow::request& req, const std::string& filepath) {
+                return m_fileController_->ServeFile(filepath, Principal(req));
             });
 
         // Route to upload a USD file (multipart body).
-        CROW_ROUTE(m_app_, "/api/v1/upload")
-            .methods(crow::HTTPMethod::Post)
-            ([this](const crow::request& req) {
-                return m_fileController_->UploadFile(req);
-            });
+        CROW_ROUTE(m_app_, "/api/v1/upload").methods(crow::HTTPMethod::Post)([this](const crow::request& req) {
+            return m_fileController_->UploadFile(req, Principal(req));
+        });
 
         // Route to test whether a thumbnail exists for a USD file.
         CROW_ROUTE(m_app_, "/api/v1/thumbnail/<path>")
-            .methods(crow::HTTPMethod::Head)
-            ([this](const std::string& usd_filepath) {
-                return m_fileController_->ThumbnailExists(usd_filepath);
+            .methods(crow::HTTPMethod::Head)([this](const crow::request& req, const std::string& usd_filepath) {
+                return m_fileController_->ThumbnailExists(usd_filepath, Principal(req));
             });
 
         // Route to serve the thumbnail image for a USD file.
         CROW_ROUTE(m_app_, "/api/v1/thumbnail/<path>")
-            .methods(crow::HTTPMethod::Get)
-            ([this](const std::string& usd_filepath) {
-                return m_fileController_->ServeThumbnail(usd_filepath);
+            .methods(crow::HTTPMethod::Get)([this](const crow::request& req, const std::string& usd_filepath) {
+                return m_fileController_->ServeThumbnail(usd_filepath, Principal(req));
             });
     }
 
-private:
-    CrowApp&                                 m_app_;
-    std::shared_ptr<FileServingController>   m_fileController_;
+  private:
+    std::string Principal(const crow::request& req)
+    {
+        const auto auth = m_app_.template get_middleware<idtx::middleware::JwtAuthHandler>().AuthenticateRequest(req);
+        const auto now =
+            std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
+                .count();
+        return auth.success && auth.expires_at > now ? auth.sub : std::string{};
+    }
+    CrowApp& m_app_;
+    std::shared_ptr<FileServingController> m_fileController_;
 };

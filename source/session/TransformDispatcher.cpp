@@ -30,15 +30,14 @@ namespace
 
 // Precision of the ops the dispatcher authors.
 constexpr auto kTranslatePrecision = pxr::UsdGeomXformOp::PrecisionDouble;
-constexpr auto kRotatePrecision    = pxr::UsdGeomXformOp::PrecisionFloat;
-constexpr auto kScalePrecision     = pxr::UsdGeomXformOp::PrecisionFloat;
-constexpr auto kMatrixPrecision    = pxr::UsdGeomXformOp::PrecisionDouble;
+constexpr auto kRotatePrecision = pxr::UsdGeomXformOp::PrecisionFloat;
+constexpr auto kScalePrecision = pxr::UsdGeomXformOp::PrecisionFloat;
+constexpr auto kMatrixPrecision = pxr::UsdGeomXformOp::PrecisionDouble;
 
 // The op's attribute must keep the type it already has in the composed
 // prim (for example a float translate): AuthorOps() would otherwise author a
 // conflicting type over a weaker layer's opinion.
-bool CanAddOp(const pxr::UsdPrim&                  prim,
-              const pxr::UsdGeomXformOp::Type      type,
+bool CanAddOp(const pxr::UsdPrim& prim, const pxr::UsdGeomXformOp::Type type,
               const pxr::UsdGeomXformOp::Precision precision)
 {
     const pxr::UsdAttribute attr = prim.GetAttribute(pxr::UsdGeomXformOp::GetOpName(type));
@@ -51,36 +50,32 @@ bool CanAuthorOps(const pxr::UsdPrim& prim, const idtxcore::TransformUpdate& upd
 {
     switch (upd.transform_case())
     {
-        case idtxcore::TransformUpdate::kSeperate:
-            return CanAddOp(prim, pxr::UsdGeomXformOp::TypeTranslate, kTranslatePrecision)
-                && CanAddOp(prim, pxr::UsdGeomXformOp::TypeRotateXYZ, kRotatePrecision)
-                && CanAddOp(prim, pxr::UsdGeomXformOp::TypeScale,     kScalePrecision);
-        case idtxcore::TransformUpdate::kMatrix:
-            return CanAddOp(prim, pxr::UsdGeomXformOp::TypeTransform, kMatrixPrecision);
-        case idtxcore::TransformUpdate::TRANSFORM_NOT_SET:
-        default:
-            return true;
+    case idtxcore::TransformUpdate::kSeperate:
+        return CanAddOp(prim, pxr::UsdGeomXformOp::TypeTranslate, kTranslatePrecision) &&
+               CanAddOp(prim, pxr::UsdGeomXformOp::TypeRotateXYZ, kRotatePrecision) &&
+               CanAddOp(prim, pxr::UsdGeomXformOp::TypeScale, kScalePrecision);
+    case idtxcore::TransformUpdate::kMatrix:
+        return CanAddOp(prim, pxr::UsdGeomXformOp::TypeTransform, kMatrixPrecision);
+    case idtxcore::TransformUpdate::TRANSFORM_NOT_SET:
+    default:
+        return true;
     }
 }
 
 // One xform op and the value to author for it.
 struct OpValue
 {
-    pxr::UsdGeomXformOp::Type      type;
+    pxr::UsdGeomXformOp::Type type;
     pxr::UsdGeomXformOp::Precision precision;
-    pxr::VtValue                   value;
+    pxr::VtValue value;
 };
 
 // Author the attribute's default value, creating the attribute spec if the
 // prim spec has none for it yet.
-bool SetDefault(const pxr::SdfPrimSpecHandle& prim_spec,
-                const pxr::TfToken&           name,
-                const pxr::SdfValueTypeName&  type,
-                const pxr::SdfVariability     variability,
-                const pxr::VtValue&           value)
+bool SetDefault(const pxr::SdfPrimSpecHandle& prim_spec, const pxr::TfToken& name, const pxr::SdfValueTypeName& type,
+                const pxr::SdfVariability variability, const pxr::VtValue& value)
 {
-    pxr::SdfAttributeSpecHandle attr = prim_spec->GetAttributeAtPath(
-        prim_spec->GetPath().AppendProperty(name));
+    pxr::SdfAttributeSpecHandle attr = prim_spec->GetAttributeAtPath(prim_spec->GetPath().AppendProperty(name));
     if (!attr) attr = pxr::SdfAttributeSpec::New(prim_spec, name.GetString(), type, variability);
     return attr && attr->SetDefaultValue(value);
 }
@@ -90,9 +85,7 @@ bool SetDefault(const pxr::SdfPrimSpecHandle& prim_spec,
 // until the block closes, so Usd API would read a stale view of the prim
 // (for a prim from a reference or payload it would not even see what was
 // just authored). Everything that reads the stage runs before, in Apply().
-bool AuthorOps(const pxr::UsdStageRefPtr&  stage,
-               const pxr::UsdPrim&         prim,
-               const std::vector<OpValue>& ops)
+bool AuthorOps(const pxr::UsdStageRefPtr& stage, const pxr::UsdPrim& prim, const std::vector<OpValue>& ops)
 {
     const pxr::UsdEditTarget& target = stage->GetEditTarget();
     const pxr::SdfLayerHandle& layer = target.GetLayer();
@@ -109,60 +102,48 @@ bool AuthorOps(const pxr::UsdStageRefPtr&  stage,
 
     pxr::VtTokenArray order;
     order.reserve(ops.size());
-    for (const OpValue& op : ops)
+    for (const OpValue& op: ops)
     {
         const pxr::TfToken name = pxr::UsdGeomXformOp::GetOpName(op.type);
-        if (!SetDefault(prim_spec, name,
-                        pxr::UsdGeomXformOp::GetValueTypeName(op.type, op.precision),
+        if (!SetDefault(prim_spec, name, pxr::UsdGeomXformOp::GetValueTypeName(op.type, op.precision),
                         pxr::SdfVariabilityVarying, op.value))
         {
             return false;
         }
         order.push_back(name);
     }
-    return SetDefault(prim_spec, pxr::UsdGeomTokens->xformOpOrder,
-                      pxr::SdfValueTypeNames->TokenArray, pxr::SdfVariabilityUniform,
-                      pxr::VtValue(order));
+    return SetDefault(prim_spec, pxr::UsdGeomTokens->xformOpOrder, pxr::SdfValueTypeNames->TokenArray,
+                      pxr::SdfVariabilityUniform, pxr::VtValue(order));
 }
 
-bool ApplySeparate(const pxr::UsdStageRefPtr&         stage,
-                   const pxr::UsdPrim&                prim,
-                   const idtxcore::SeparateTransform& sep)
+bool ApplySeparate(const pxr::UsdStageRefPtr& stage, const pxr::UsdPrim& prim, const idtxcore::SeparateTransform& sep)
 {
     const auto& t = sep.translation();
     const auto& r = sep.rotation();
     const auto& s = sep.scale();
-    return AuthorOps(stage, prim, {
-        {pxr::UsdGeomXformOp::TypeTranslate, kTranslatePrecision,
-         pxr::VtValue(pxr::GfVec3d(t.x(), t.y(), t.z()))},
-        {pxr::UsdGeomXformOp::TypeRotateXYZ, kRotatePrecision,
-         pxr::VtValue(pxr::GfVec3f(static_cast<float>(r.x()),
-                                   static_cast<float>(r.y()),
-                                   static_cast<float>(r.z())))},
-        {pxr::UsdGeomXformOp::TypeScale, kScalePrecision,
-         pxr::VtValue(pxr::GfVec3f(static_cast<float>(s.x()),
-                                   static_cast<float>(s.y()),
-                                   static_cast<float>(s.z())))},
-    });
+    return AuthorOps(
+        stage, prim,
+        {
+            {pxr::UsdGeomXformOp::TypeTranslate, kTranslatePrecision, pxr::VtValue(pxr::GfVec3d(t.x(), t.y(), t.z()))},
+            {pxr::UsdGeomXformOp::TypeRotateXYZ, kRotatePrecision,
+             pxr::VtValue(
+                 pxr::GfVec3f(static_cast<float>(r.x()), static_cast<float>(r.y()), static_cast<float>(r.z())))},
+            {pxr::UsdGeomXformOp::TypeScale, kScalePrecision,
+             pxr::VtValue(
+                 pxr::GfVec3f(static_cast<float>(s.x()), static_cast<float>(s.y()), static_cast<float>(s.z())))},
+        });
 }
 
-bool ApplyMatrix(const pxr::UsdStageRefPtr&         stage,
-                 const pxr::UsdPrim&                prim,
-                 const idtxcore::Matrix4dTransform& m)
+bool ApplyMatrix(const pxr::UsdStageRefPtr& stage, const pxr::UsdPrim& prim, const idtxcore::Matrix4dTransform& m)
 {
-    const pxr::GfMatrix4d gfm(
-        m.m00(), m.m01(), m.m02(), m.m03(),
-        m.m10(), m.m11(), m.m12(), m.m13(),
-        m.m20(), m.m21(), m.m22(), m.m23(),
-        m.m30(), m.m31(), m.m32(), m.m33());
-    return AuthorOps(stage, prim,
-                     {{pxr::UsdGeomXformOp::TypeTransform, kMatrixPrecision, pxr::VtValue(gfm)}});
+    const pxr::GfMatrix4d gfm(m.m00(), m.m01(), m.m02(), m.m03(), m.m10(), m.m11(), m.m12(), m.m13(), m.m20(), m.m21(),
+                              m.m22(), m.m23(), m.m30(), m.m31(), m.m32(), m.m33());
+    return AuthorOps(stage, prim, {{pxr::UsdGeomXformOp::TypeTransform, kMatrixPrecision, pxr::VtValue(gfm)}});
 }
 
 } // namespace
 
-bool TransformDispatcher::Apply(const pxr::UsdStageRefPtr& stage,
-                                const idtxcore::TransformUpdate& upd)
+bool TransformDispatcher::Apply(const pxr::UsdStageRefPtr& stage, const idtxcore::TransformUpdate& upd)
 {
     if (!stage)
     {
@@ -187,15 +168,13 @@ bool TransformDispatcher::Apply(const pxr::UsdStageRefPtr& stage,
     pxr::UsdPrim prim = stage->GetPrimAtPath(prim_path);
     if (!prim)
     {
-        IDTX_LOG(IDTX_WARN, "Prim '{}' not found on stage; ignoring TransformUpdate.",
-                 prim_path_str);
+        IDTX_LOG(IDTX_WARN, "Prim '{}' not found on stage; ignoring TransformUpdate.", prim_path_str);
         return false;
     }
 
     if (!pxr::UsdGeomXformable(prim))
     {
-        IDTX_LOG(IDTX_WARN, "Prim '{}' is not Xformable; ignoring TransformUpdate.",
-                 prim_path_str);
+        IDTX_LOG(IDTX_WARN, "Prim '{}' is not Xformable; ignoring TransformUpdate.", prim_path_str);
         return false;
     }
 
@@ -203,8 +182,7 @@ bool TransformDispatcher::Apply(const pxr::UsdStageRefPtr& stage,
     // an opinion on an instance proxy or prototype would have no effect.
     if (prim.IsInstanceProxy() || prim.IsInPrototype())
     {
-        IDTX_LOG(IDTX_WARN, "Prim '{}' is part of an instance; ignoring TransformUpdate.",
-                 prim_path_str);
+        IDTX_LOG(IDTX_WARN, "Prim '{}' is part of an instance; ignoring TransformUpdate.", prim_path_str);
         return false;
     }
 
@@ -221,30 +199,26 @@ bool TransformDispatcher::Apply(const pxr::UsdStageRefPtr& stage,
 
         switch (upd.transform_case())
         {
-            case idtxcore::TransformUpdate::kSeperate:
-                return ApplySeparate(stage, prim, upd.seperate());
-            case idtxcore::TransformUpdate::kMatrix:
-                return ApplyMatrix(stage, prim, upd.matrix());
-            case idtxcore::TransformUpdate::TRANSFORM_NOT_SET:
-            default:
-                IDTX_LOG(IDTX_WARN, "TransformUpdate for '{}' has no transform set.",
-                         prim_path_str);
-                return false;
+        case idtxcore::TransformUpdate::kSeperate:
+            return ApplySeparate(stage, prim, upd.seperate());
+        case idtxcore::TransformUpdate::kMatrix:
+            return ApplyMatrix(stage, prim, upd.matrix());
+        case idtxcore::TransformUpdate::TRANSFORM_NOT_SET:
+        default:
+            IDTX_LOG(IDTX_WARN, "TransformUpdate for '{}' has no transform set.", prim_path_str);
+            return false;
         }
     }
     catch (const std::exception& e)
     {
-        IDTX_LOG(IDTX_ERROR, "Exception while authoring transform on '{}': {}",
-                 prim_path_str, e.what());
+        IDTX_LOG(IDTX_ERROR, "Exception while authoring transform on '{}': {}", prim_path_str, e.what());
         return false;
     }
 }
 
-bool TransformDispatcher::ReadAuthoredLocalTransform(
-    const pxr::SdfPrimSpecHandle& prim_spec,
-    idtxcore::SeparateTransform& out_sep,
-    idtxcore::Matrix4dTransform& out_mat,
-    bool& out_use_matrix)
+bool TransformDispatcher::ReadAuthoredLocalTransform(const pxr::SdfPrimSpecHandle& prim_spec,
+                                                     idtxcore::SeparateTransform& out_sep,
+                                                     idtxcore::Matrix4dTransform& out_mat, bool& out_use_matrix)
 {
     if (!prim_spec) return false;
     const pxr::SdfLayerHandle layer = prim_spec->GetLayer();
@@ -253,10 +227,8 @@ bool TransformDispatcher::ReadAuthoredLocalTransform(
 
     // Op attribute names must match what Apply() authors (see AddTranslateOp /
     // AddRotateXYZOp / AddScaleOp / AddTransformOp, all with no op suffix).
-    const auto attr_default = [&](const char* op_name) -> pxr::VtValue
-    {
-        const pxr::SdfAttributeSpecHandle attr =
-            layer->GetAttributeAtPath(base.AppendProperty(pxr::TfToken(op_name)));
+    const auto attr_default = [&](const char* op_name) -> pxr::VtValue {
+        const pxr::SdfAttributeSpecHandle attr = layer->GetAttributeAtPath(base.AppendProperty(pxr::TfToken(op_name)));
         return attr ? attr->GetDefaultValue() : pxr::VtValue();
     };
 
@@ -265,10 +237,22 @@ bool TransformDispatcher::ReadAuthoredLocalTransform(
     if (xf.IsHolding<pxr::GfMatrix4d>())
     {
         const pxr::GfMatrix4d& m = xf.UncheckedGet<pxr::GfMatrix4d>();
-        out_mat.set_m00(m[0][0]); out_mat.set_m01(m[0][1]); out_mat.set_m02(m[0][2]); out_mat.set_m03(m[0][3]);
-        out_mat.set_m10(m[1][0]); out_mat.set_m11(m[1][1]); out_mat.set_m12(m[1][2]); out_mat.set_m13(m[1][3]);
-        out_mat.set_m20(m[2][0]); out_mat.set_m21(m[2][1]); out_mat.set_m22(m[2][2]); out_mat.set_m23(m[2][3]);
-        out_mat.set_m30(m[3][0]); out_mat.set_m31(m[3][1]); out_mat.set_m32(m[3][2]); out_mat.set_m33(m[3][3]);
+        out_mat.set_m00(m[0][0]);
+        out_mat.set_m01(m[0][1]);
+        out_mat.set_m02(m[0][2]);
+        out_mat.set_m03(m[0][3]);
+        out_mat.set_m10(m[1][0]);
+        out_mat.set_m11(m[1][1]);
+        out_mat.set_m12(m[1][2]);
+        out_mat.set_m13(m[1][3]);
+        out_mat.set_m20(m[2][0]);
+        out_mat.set_m21(m[2][1]);
+        out_mat.set_m22(m[2][2]);
+        out_mat.set_m23(m[2][3]);
+        out_mat.set_m30(m[3][0]);
+        out_mat.set_m31(m[3][1]);
+        out_mat.set_m32(m[3][2]);
+        out_mat.set_m33(m[3][3]);
         out_use_matrix = true;
         return true;
     }

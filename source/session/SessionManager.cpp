@@ -37,10 +37,12 @@
 #include "concurrency/WorkerExecutor.h"
 #include "AttributeDispatcher.h"
 #include "AuthoringContext.h"
+#include "EmbeddedContent.h"
 #include "PrimDispatcher.h"
 #include "ProtoVtCodec.h"
 #include "ReferencePathResolver.h"
 #include "StageCommitter.h"
+#include "SessionPersistence.h"
 #include "StageNoticeListener.h"
 #include "TransformDispatcher.h"
 #include "utils/Uuid.h"
@@ -53,16 +55,30 @@ namespace
 {
 
 // Helper for std::visit over the command variant.
-template<typename... Handlers>
-struct Overloaded : Handlers...
+template <typename... Handlers> struct Overloaded : Handlers...
 {
     using Handlers::operator()...;
 };
 
-bool ReadResolvedTransform(const pxr::UsdStageRefPtr& stage,
-                           const std::string& prim_path_str,
-                           idtxcore::SeparateTransform& out_sep,
-                           idtxcore::Matrix4dTransform& out_mat,
+std::string CorrelatedPayload(Session& session, const std::string& payload, ConnectionId origin,
+                              std::uint64_t request_id, bool retain = true)
+{
+    if (!session.collaboration || payload.empty()) return payload;
+    idtxcore::BaseMessage msg;
+    if (!msg.ParseFromString(payload)) return payload;
+    msg.set_epoch(session.epoch);
+    const auto member = session.collaboration->MembershipFor(origin);
+    if (member) msg.set_origin_membership_id(member->id);
+    msg.set_request_id(request_id);
+    auto result = msg.SerializeAsString();
+    if (retain && member && request_id)
+        session.operation_evidence.Record(member->id, request_id, result,
+                                          msg.has_ack() || msg.has_set_prim_attributes_ack());
+    return result;
+}
+
+bool ReadResolvedTransform(const pxr::UsdStageRefPtr& stage, const std::string& prim_path_str,
+                           idtxcore::SeparateTransform& out_sep, idtxcore::Matrix4dTransform& out_mat,
                            bool& out_use_matrix)
 {
     if (!stage || !pxr::SdfPath::IsValidPathString(prim_path_str)) return false;
@@ -80,8 +96,7 @@ bool ReadResolvedTransform(const pxr::UsdStageRefPtr& stage,
         pxr::GfVec3f s;
         pxr::GfVec3f pivot;
         pxr::UsdGeomXformCommonAPI::RotationOrder order;
-        if (api.GetXformVectorsByAccumulation(&t, &r, &s, &pivot, &order,
-                                              pxr::UsdTimeCode::Default()))
+        if (api.GetXformVectorsByAccumulation(&t, &r, &s, &pivot, &order, pxr::UsdTimeCode::Default()))
         {
             out_sep.mutable_translation()->set_x(t[0]);
             out_sep.mutable_translation()->set_y(t[1]);
@@ -99,13 +114,24 @@ bool ReadResolvedTransform(const pxr::UsdStageRefPtr& stage,
 
     pxr::GfMatrix4d local(1.0);
     bool resets = false;
-    if (!xformable.GetLocalTransformation(&local, &resets, pxr::UsdTimeCode::Default()))
-        return false;
+    if (!xformable.GetLocalTransformation(&local, &resets, pxr::UsdTimeCode::Default())) return false;
 
-    out_mat.set_m00(local[0][0]); out_mat.set_m01(local[0][1]); out_mat.set_m02(local[0][2]); out_mat.set_m03(local[0][3]);
-    out_mat.set_m10(local[1][0]); out_mat.set_m11(local[1][1]); out_mat.set_m12(local[1][2]); out_mat.set_m13(local[1][3]);
-    out_mat.set_m20(local[2][0]); out_mat.set_m21(local[2][1]); out_mat.set_m22(local[2][2]); out_mat.set_m23(local[2][3]);
-    out_mat.set_m30(local[3][0]); out_mat.set_m31(local[3][1]); out_mat.set_m32(local[3][2]); out_mat.set_m33(local[3][3]);
+    out_mat.set_m00(local[0][0]);
+    out_mat.set_m01(local[0][1]);
+    out_mat.set_m02(local[0][2]);
+    out_mat.set_m03(local[0][3]);
+    out_mat.set_m10(local[1][0]);
+    out_mat.set_m11(local[1][1]);
+    out_mat.set_m12(local[1][2]);
+    out_mat.set_m13(local[1][3]);
+    out_mat.set_m20(local[2][0]);
+    out_mat.set_m21(local[2][1]);
+    out_mat.set_m22(local[2][2]);
+    out_mat.set_m23(local[2][3]);
+    out_mat.set_m30(local[3][0]);
+    out_mat.set_m31(local[3][1]);
+    out_mat.set_m32(local[3][2]);
+    out_mat.set_m33(local[3][3]);
     out_use_matrix = true;
     return true;
 }
@@ -114,10 +140,8 @@ bool ReadResolvedTransform(const pxr::UsdStageRefPtr& stage,
 /// Assemble a BaseMessage(xform_broadcast) for @p prim_path from already-read
 /// transform values (no server_seq). The live path reads them off the stage;
 /// the join snapshot reads them straight from the session layer via Sdf.
-idtxcore::BaseMessage AssembleXformBroadcast(const Session& session,
-                                             const std::string& prim_path,
-                                             idtxcore::SeparateTransform sep,
-                                             idtxcore::Matrix4dTransform mat,
+idtxcore::BaseMessage AssembleXformBroadcast(const Session& session, const std::string& prim_path,
+                                             idtxcore::SeparateTransform sep, idtxcore::Matrix4dTransform mat,
                                              bool use_matrix)
 {
     idtxcore::BaseMessage msg;
@@ -130,33 +154,31 @@ idtxcore::BaseMessage AssembleXformBroadcast(const Session& session,
     upd->set_usd_file(session.usd_file);
     upd->set_prim_path(prim_path);
     upd->set_timestamp(
-        std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::system_clock::now().time_since_epoch()).count());
-    if (use_matrix) *upd->mutable_matrix()   = std::move(mat);
-    else            *upd->mutable_seperate() = std::move(sep);
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+            .count());
+    if (use_matrix)
+        *upd->mutable_matrix() = std::move(mat);
+    else
+        *upd->mutable_seperate() = std::move(sep);
 
     return msg;
 }
 
 /// transform on @p session's stage, without a server_seq. Returns nullopt when
 /// the prim has no readable transform.
-std::optional<idtxcore::BaseMessage> BuildBroadcastMessage(const Session& session,
-                                                           const std::string& prim_path)
+std::optional<idtxcore::BaseMessage> BuildBroadcastMessage(const Session& session, const std::string& prim_path)
 {
     idtxcore::SeparateTransform sep;
     idtxcore::Matrix4dTransform mat;
     bool use_matrix = false;
-    if (!ReadResolvedTransform(session.stage, prim_path, sep, mat, use_matrix))
-        return std::nullopt;
+    if (!ReadResolvedTransform(session.stage, prim_path, sep, mat, use_matrix)) return std::nullopt;
 
     return AssembleXformBroadcast(session, prim_path, std::move(sep), std::move(mat), use_matrix);
 }
 
 /// Serialized BuildBroadcastMessage() stamped with @p server_seq. Shared by
 /// the live broadcast and the join snapshot.
-bool BuildBroadcastPayload(const Session& session,
-                           const std::string& prim_path,
-                           std::uint64_t server_seq,
+bool BuildBroadcastPayload(const Session& session, const std::string& prim_path, std::uint64_t server_seq,
                            std::string& out_payload)
 {
     std::optional<idtxcore::BaseMessage> msg = BuildBroadcastMessage(session, prim_path);
@@ -174,11 +196,8 @@ bool BuildBroadcastPayload(const Session& session,
 // broadcast (the live-create path); a transform the server could not author is
 // dropped. The join snapshot omits it and conveys position through a separate
 // local xform frame instead.
-std::string SerializeCreatePrimBroadcast(const Session& session,
-                                         const std::string& parent_path,
-                                         idtxcore::PrimType type,
-                                         const CreatedPrim& prim,
-                                         std::uint64_t server_seq,
+std::string SerializeCreatePrimBroadcast(const Session& session, const std::string& parent_path,
+                                         idtxcore::PrimType type, const CreatedPrim& prim, std::uint64_t server_seq,
                                          const idtxcore::CreatePrimRequest* transform_src = nullptr)
 {
     idtxcore::BaseMessage msg;
@@ -189,11 +208,11 @@ std::string SerializeCreatePrimBroadcast(const Session& session,
     bcast->set_parent_path(parent_path);
     bcast->set_prim_name(prim.name);
     bcast->set_type(type);
-    if (prim.has_size)   bcast->set_size(prim.size);
+    if (prim.has_size) bcast->set_size(prim.size);
     if (prim.has_height) bcast->set_height(prim.height);
     if (prim.has_radius) bcast->set_radius(prim.radius);
-    if (prim.has_axis)   bcast->set_axis(prim.axis);
-    if (prim.has_width)  bcast->set_width(prim.width);
+    if (prim.has_axis) bcast->set_axis(prim.axis);
+    if (prim.has_width) bcast->set_width(prim.width);
     if (prim.has_length) bcast->set_length(prim.length);
     if (prim.has_ref)
     {
@@ -223,9 +242,7 @@ std::string SerializeCreatePrimBroadcast(const Session& session,
 // Build a serialized BaseMessage(set_prim_active_broadcast) for @p prim_path
 // stamped with @p server_seq. Announces a soft delete (@p active == false) or
 // its undo. Shared by the live broadcast and the join snapshot.
-std::string SerializeSetPrimActiveBroadcast(const Session& session,
-                                            const std::string& prim_path,
-                                            bool active,
+std::string SerializeSetPrimActiveBroadcast(const Session& session, const std::string& prim_path, bool active,
                                             std::uint64_t server_seq)
 {
     idtxcore::BaseMessage msg;
@@ -241,10 +258,7 @@ std::string SerializeSetPrimActiveBroadcast(const Session& session,
     return payload;
 }
 
-std::string SerializeAck(const Session& session,
-                         std::uint64_t request_id,
-                         std::uint64_t server_seq,
-                         bool ok,
+std::string SerializeAck(const Session& session, std::uint64_t request_id, std::uint64_t server_seq, bool ok,
                          const char* error)
 {
     idtxcore::BaseMessage msg;
@@ -264,10 +278,13 @@ SessionManager::SubmitStatus ToSubmitStatus(const CommandAdmissionStatus status)
 {
     switch (status)
     {
-        case CommandAdmissionStatus::Accepted:  return SessionManager::SubmitStatus::Accepted;
-        case CommandAdmissionStatus::QueueFull: return SessionManager::SubmitStatus::QueueFull;
-        case CommandAdmissionStatus::Stopping:
-        default:                                return SessionManager::SubmitStatus::SessionClosing;
+    case CommandAdmissionStatus::Accepted:
+        return SessionManager::SubmitStatus::Accepted;
+    case CommandAdmissionStatus::QueueFull:
+        return SessionManager::SubmitStatus::QueueFull;
+    case CommandAdmissionStatus::Stopping:
+    default:
+        return SessionManager::SubmitStatus::SessionClosing;
     }
 }
 
@@ -278,10 +295,10 @@ SessionManager::SubmitStatus ToSubmitStatus(const CommandAdmissionStatus status)
 // Admission budgets. These are v1 defaults; exact production limits are a
 // deployment decision (plan §6.4). The command scheduler is bounded by command
 // COUNT, not payload bytes, so these guard against a single oversized request.
-constexpr int         kMaxAttributesPerRequest = 1024;
-constexpr std::size_t kMaxRequestBytes         = 8u * 1024 * 1024;  // 8 MiB
-constexpr std::size_t kMaxTotalComponents      = 1u << 22;          // ~4M lane entries
-constexpr std::size_t kMaxTotalStringBytes     = 4u * 1024 * 1024;  // 4 MiB
+constexpr int kMaxAttributesPerRequest = 1024;
+constexpr std::size_t kMaxRequestBytes = 8u * 1024 * 1024;     // 8 MiB
+constexpr std::size_t kMaxTotalComponents = 1u << 22;          // ~4M lane entries
+constexpr std::size_t kMaxTotalStringBytes = 4u * 1024 * 1024; // 4 MiB
 
 bool AttributeRequestExceedsBudget(const idtxcore::SetPrimAttributesRequest& req)
 {
@@ -289,13 +306,14 @@ bool AttributeRequestExceedsBudget(const idtxcore::SetPrimAttributesRequest& req
     if (req.ByteSizeLong() > kMaxRequestBytes) return true;
     std::size_t comps = 0;
     std::size_t strbytes = 0;
-    for (const auto& a : req.attributes())
+    for (const auto& a: req.attributes())
     {
         if (!a.has_value()) continue;
         const auto& v = a.value();
-        comps += static_cast<std::size_t>(v.doubles_size()) + v.ints_size()
-               + v.uints_size() + v.bools_size() + v.strings_size();
-        for (const auto& s : v.strings()) strbytes += s.size();
+        comps += static_cast<std::size_t>(v.doubles_size()) + v.ints_size() + v.uints_size() + v.bools_size() +
+                 v.strings_size();
+        for (const auto& s: v.strings())
+            strbytes += s.size();
     }
     return comps > kMaxTotalComponents || strbytes > kMaxTotalStringBytes;
 }
@@ -316,17 +334,16 @@ AttributeAssetContext BuildAssetContext(const Session& session, const std::strin
 // Build a serialized BaseMessage(set_prim_attributes_broadcast) from the
 // pre-encoded wire values of the successfully authored attributes, preserving
 // role and array-ness (no type inference after authoring).
-std::string SerializeSetPrimAttributesBroadcast(
-    const Session& session, const std::string& prim_path,
-    const std::vector<AttributeDispatcher::AttributeResult>& authored,
-    std::uint64_t server_seq)
+std::string SerializeSetPrimAttributesBroadcast(const Session& session, const std::string& prim_path,
+                                                const std::vector<AttributeDispatcher::AttributeResult>& authored,
+                                                std::uint64_t server_seq)
 {
     idtxcore::BaseMessage msg;
     msg.set_session_id(session.id);
     msg.set_server_seq(server_seq);
     auto* bcast = msg.mutable_set_prim_attributes_broadcast();
     bcast->set_prim_path(prim_path);
-    for (const auto& r : authored)
+    for (const auto& r: authored)
     {
         if (!r.ok) continue;
         *bcast->add_attributes() = r.wire;
@@ -337,24 +354,25 @@ std::string SerializeSetPrimAttributesBroadcast(
 }
 
 // Snapshot overload: the authored attributes are already PrimAttribute values.
-std::string SerializeSetPrimAttributesBroadcast(
-    const Session& session, const std::string& prim_path,
-    const std::vector<idtxcore::PrimAttribute>& attrs, std::uint64_t server_seq)
+std::string SerializeSetPrimAttributesBroadcast(const Session& session, const std::string& prim_path,
+                                                const std::vector<idtxcore::PrimAttribute>& attrs,
+                                                std::uint64_t server_seq)
 {
     idtxcore::BaseMessage msg;
     msg.set_session_id(session.id);
     msg.set_server_seq(server_seq);
     auto* bcast = msg.mutable_set_prim_attributes_broadcast();
     bcast->set_prim_path(prim_path);
-    for (const auto& a : attrs) *bcast->add_attributes() = a;
+    for (const auto& a: attrs)
+        *bcast->add_attributes() = a;
     std::string payload;
     msg.SerializeToString(&payload);
     return payload;
 }
 
-std::string SerializeSetPrimAttributesAck(
-    const Session& session, std::uint64_t request_id, std::uint64_t server_seq,
-    const std::string& prim_path, const std::vector<idtxcore::AttributeError>& failed)
+std::string SerializeSetPrimAttributesAck(const Session& session, std::uint64_t request_id, std::uint64_t server_seq,
+                                          const std::string& prim_path,
+                                          const std::vector<idtxcore::AttributeError>& failed)
 {
     idtxcore::BaseMessage msg;
     msg.set_session_id(session.id);
@@ -362,18 +380,18 @@ std::string SerializeSetPrimAttributesAck(
     msg.set_server_seq(server_seq);
     auto* ack = msg.mutable_set_prim_attributes_ack();
     ack->set_prim_path(prim_path);
-    for (const auto& e : failed) *ack->add_failed() = e;
+    for (const auto& e: failed)
+        *ack->add_failed() = e;
     std::string payload;
     msg.SerializeToString(&payload);
     return payload;
 }
 
 // Collect the failed entries of an authoring result into wire AttributeErrors.
-std::vector<idtxcore::AttributeError> FailuresOf(
-    const AttributeDispatcher::AuthoringResult& result)
+std::vector<idtxcore::AttributeError> FailuresOf(const AttributeDispatcher::AuthoringResult& result)
 {
     std::vector<idtxcore::AttributeError> failed;
-    for (const auto& r : result.attributes)
+    for (const auto& r: result.attributes)
     {
         if (r.ok) continue;
         idtxcore::AttributeError e;
@@ -387,12 +405,12 @@ std::vector<idtxcore::AttributeError> FailuresOf(
 
 // Mark every attribute of a request failed with one reason (prim-level or
 // transport rejection), using the request's attribute names.
-std::vector<idtxcore::AttributeError> AllFailed(
-    const idtxcore::SetPrimAttributesRequest& req, idtxcore::AttributeFailureReason reason)
+std::vector<idtxcore::AttributeError> AllFailed(const idtxcore::SetPrimAttributesRequest& req,
+                                                idtxcore::AttributeFailureReason reason)
 {
     std::vector<idtxcore::AttributeError> failed;
     failed.reserve(req.attributes_size());
-    for (const auto& a : req.attributes())
+    for (const auto& a: req.attributes())
     {
         idtxcore::AttributeError e;
         e.set_name(a.name());
@@ -401,7 +419,6 @@ std::vector<idtxcore::AttributeError> AllFailed(
     }
     return failed;
 }
-
 
 /// True if the prim at @p path, which the session's own layer has specs for,
 /// is no longer part of @p stage because the file defining it no longer does,
@@ -420,8 +437,7 @@ bool IsRemovedFromStage(const pxr::UsdStageRefPtr& stage, const pxr::SdfPath& pa
          !ancestor_path.IsEmpty() && ancestor_path != pxr::SdfPath::AbsoluteRootPath();
          ancestor_path = ancestor_path.GetParentPath())
     {
-        if (const pxr::UsdPrim ancestor = stage->GetPrimAtPath(ancestor_path))
-            return ancestor.IsActive();
+        if (const pxr::UsdPrim ancestor = stage->GetPrimAtPath(ancestor_path)) return ancestor.IsActive();
     }
     return true;
 }
@@ -437,35 +453,28 @@ std::size_t DropSpecsOfRemovedPrims(Session& session)
     if (!session_layer) return 0;
 
     std::vector<pxr::SdfPath> removed;
-    session_layer->Traverse(
-        pxr::SdfPath::AbsoluteRootPath(),
-        [&](const pxr::SdfPath& p)
-        {
-            if (p.IsPrimPath() && IsRemovedFromStage(session.stage, p)) removed.push_back(p);
-        });
+    session_layer->Traverse(pxr::SdfPath::AbsoluteRootPath(), [&](const pxr::SdfPath& p) {
+        if (p.IsPrimPath() && IsRemovedFromStage(session.stage, p)) removed.push_back(p);
+    });
 
     // Ancestors first, so a removed prim's descendants go with its spec.
-    std::sort(removed.begin(), removed.end(),
-              [](const pxr::SdfPath& a, const pxr::SdfPath& b)
-              {
-                  return a.GetPathElementCount() < b.GetPathElementCount();
-              });
+    std::sort(removed.begin(), removed.end(), [](const pxr::SdfPath& a, const pxr::SdfPath& b) {
+        return a.GetPathElementCount() < b.GetPathElementCount();
+    });
 
     std::vector<pxr::SdfPath> dropped;
-    for (const pxr::SdfPath& path : removed)
+    for (const pxr::SdfPath& path: removed)
     {
-        const bool below_dropped = std::any_of(
-            dropped.begin(), dropped.end(),
-            [&](const pxr::SdfPath& d) { return path.HasPrefix(d); });
+        const bool below_dropped =
+            std::any_of(dropped.begin(), dropped.end(), [&](const pxr::SdfPath& d) { return path.HasPrefix(d); });
         if (below_dropped) continue;
 
         const pxr::SdfPrimSpecHandle spec = session_layer->GetPrimAtPath(path);
         if (!spec) continue;
         const pxr::SdfPath parent_path = path.GetParentPath();
-        const pxr::SdfPrimSpecHandle parent =
-            parent_path == pxr::SdfPath::AbsoluteRootPath()
-                ? session_layer->GetPseudoRoot()
-                : session_layer->GetPrimAtPath(parent_path);
+        const pxr::SdfPrimSpecHandle parent = parent_path == pxr::SdfPath::AbsoluteRootPath()
+                                                  ? session_layer->GetPseudoRoot()
+                                                  : session_layer->GetPrimAtPath(parent_path);
         if (parent && parent->RemoveNameChild(spec)) dropped.push_back(path);
     }
     return dropped.size();
@@ -473,14 +482,12 @@ std::size_t DropSpecsOfRemovedPrims(Session& session)
 
 } // namespace
 
-SessionManager::SessionManager(idtx::utils::UsdFileLocator file_locator,
-                               std::chrono::seconds idle_timeout,
+SessionManager::SessionManager(idtx::utils::UsdFileLocator file_locator, std::chrono::seconds idle_timeout,
                                std::size_t worker_count)
-    : m_executor_(std::make_shared<idtx::concurrency::WorkerExecutor>(
-          std::max<std::size_t>(worker_count, 1)))
-    , m_locator_(std::move(file_locator))
-    , m_sessions_dir_(std::filesystem::path(m_locator_.GetSessionRoot()))
-    , m_idle_timeout_(idle_timeout)
+    : m_executor_(std::make_shared<idtx::concurrency::WorkerExecutor>(std::max<std::size_t>(worker_count, 1))),
+      m_locator_(std::move(file_locator)),
+      m_sessions_dir_(std::filesystem::path(m_locator_.GetSessionRoot())),
+      m_idle_timeout_(idle_timeout)
 {
     // Per-session sidecar layers live under "<sessions_root>/". Create
     // it up front so Create() can drop sidecars without a per-call mkdir race.
@@ -488,23 +495,17 @@ SessionManager::SessionManager(idtx::utils::UsdFileLocator file_locator,
     std::filesystem::create_directories(m_sessions_dir_, ec);
     if (ec)
     {
-        IDTX_LOG(IDTX_WARN,
-                 "Could not create sessions dir '{}': {}. Sidecar persistence may fail.",
+        IDTX_LOG(IDTX_WARN, "Could not create sessions dir '{}': {}. Sidecar persistence may fail.",
                  m_sessions_dir_.string(), ec.message());
     }
 
-    IDTX_LOG(IDTX_INFO, "Session command executor started with {} worker(s).",
-             m_executor_->WorkerCount());
+    IDTX_LOG(IDTX_INFO, "Session command executor started with {} worker(s).", m_executor_->WorkerCount());
 
     m_layer_thread_ = std::thread(&SessionManager::LayerThreadRun, this);
+    RestorePersistentSessions();
 
-    if (m_idle_timeout_ > std::chrono::seconds{0})
-    {
-        m_reaper_thread_ = std::thread(&SessionManager::ReaperRun, this);
-        IDTX_LOG(IDTX_INFO,
-                 "Idle-session reaper enabled (timeout {}s).",
-                 static_cast<long long>(m_idle_timeout_.count()));
-    }
+    // Per-session expiry can be enabled even when the legacy default is zero.
+    m_reaper_thread_ = std::thread(&SessionManager::ReaperRun, this);
 }
 
 SessionManager::~SessionManager()
@@ -525,7 +526,7 @@ SessionManager::~SessionManager()
     std::vector<std::shared_ptr<Session>> sessions;
     {
         std::unique_lock lk(m_mutex_);
-        for (auto& [id, session] : m_sessions_)
+        for (auto& [id, session]: m_sessions_)
         {
             (void)id;
             sessions.push_back(session);
@@ -546,7 +547,7 @@ SessionManager::~SessionManager()
     //      caller, which then crashes when the last strong reference drops.
     //   4. Only then drop the shared_ptrs, releasing the UsdStage handles
     //      and, transitively, the SdfLayers.
-    for (auto& session : sessions)
+    for (auto& session: sessions)
     {
         TeardownSession(session);
     }
@@ -569,8 +570,7 @@ SessionManager::~SessionManager()
     // jobs) is gone by now; a slot released later would touch a destroyed
     // semaphore.
     const bool slot_free = m_commit_slot_.try_acquire();
-    if (!slot_free)
-        IDTX_LOG(IDTX_ERROR, "SessionManager destroyed while the file-write slot is still held.");
+    if (!slot_free) IDTX_LOG(IDTX_ERROR, "SessionManager destroyed while the file-write slot is still held.");
     assert(slot_free);
 }
 
@@ -583,6 +583,15 @@ void SessionManager::TeardownSession(const std::shared_ptr<Session>& session)
         session->commands->CloseAdmission();
         session->commands->WaitIdle();
     }
+    // Close from a worker, never a Crow IO callback. Crow may dispatch close
+    // inline on an IO thread; doing that while holding clients_mutex would
+    // reenter DetachClient and deadlock. The worker queues it onto IO instead.
+    const bool closing_queued = m_executor_->Post([session] {
+        std::shared_lock lock(session->clients_mutex);
+        for (const auto& [id, connection]: session->clients)
+            connection->close("session_ended");
+    });
+    if (!closing_queued) IDTX_LOG(IDTX_WARN, "Could not queue client closure for session {}", session->id);
     // From here on no command of this session runs, so this thread has the
     // stage to itself, apart from a reload that pauses the session (which
     // still finds it in m_closing_) - held off by the shared lock below.
@@ -601,6 +610,16 @@ void SessionManager::TeardownSession(const std::shared_ptr<Session>& session)
     const pxr::SdfLayerHandle session_layer =
         session->stage ? session->stage->GetSessionLayer() : pxr::SdfLayerHandle();
     const bool has_overrides = session_layer && !session_layer->IsEmpty();
+    bool preserve = session->persistence_policy == "persistent_workspace" && session->retain_checkpoint;
+    if (session->persistence_policy == "persistent_workspace")
+    {
+        std::string error;
+        if (!Checkpoint(*session, error))
+        {
+            preserve = true;
+            IDTX_LOG(IDTX_ERROR, "Final checkpoint failed for {}: {}", session->id, error);
+        }
+    }
 
     // Auto-commit on destroy folds the sidecar overrides back into the original
     // file (preserving composition arcs). The file's layer is then reloaded
@@ -609,15 +628,17 @@ void SessionManager::TeardownSession(const std::shared_ptr<Session>& session)
     // overwriting it with the old baseline.
     bool committed = false;
     pxr::SdfLayerRefPtr committed_root;
-    if (session->auto_commit && session->stage && has_overrides)
+    if (session->auto_commit && session->stage && has_overrides && !preserve)
     {
         const CommitResult result = CommitOverrides(*session);
         committed = result.status == CommitStatus::Ok;
         if (committed) committed_root = session->stage->GetRootLayer();
         if (!committed)
-            IDTX_LOG(IDTX_ERROR,
-                     "Auto-commit failed for session {} -> '{}': {}",
-                     session->id, session->usd_file, result.error);
+        {
+            preserve = true;
+            IDTX_LOG(IDTX_ERROR, "Auto-commit failed for session {} -> '{}': {}", session->id, session->usd_file,
+                     result.error);
+        }
     }
 
     // Make data-loss events visible in monitoring before we drop the state.
@@ -627,9 +648,7 @@ void SessionManager::TeardownSession(const std::shared_ptr<Session>& session)
                  "Changes have NOT been merged back to original stage '{}'.",
                  session->id, session->sidecar_path.string(), session->usd_file);
     if (session->dirty.load(std::memory_order_relaxed))
-        IDTX_LOG(IDTX_WARN,
-                 "Session {} had in-memory changes not yet flushed to sidecar at teardown.",
-                 session->id);
+        IDTX_LOG(IDTX_WARN, "Session {} had in-memory changes not yet flushed to sidecar at teardown.", session->id);
 
     if (session->stage)
     {
@@ -646,14 +665,11 @@ void SessionManager::TeardownSession(const std::shared_ptr<Session>& session)
         }
         catch (const std::exception& e)
         {
-            IDTX_LOG(IDTX_WARN,
-                     "TeardownSession: failed to clear session layer for {}: {}",
-                     session->id, e.what());
+            IDTX_LOG(IDTX_WARN, "TeardownSession: failed to clear session layer for {}: {}", session->id, e.what());
         }
         catch (...)
         {
-            IDTX_LOG(IDTX_WARN,
-                     "TeardownSession: failed to clear session layer for {} (unknown exception).",
+            IDTX_LOG(IDTX_WARN, "TeardownSession: failed to clear session layer for {} (unknown exception).",
                      session->id);
         }
     }
@@ -670,8 +686,7 @@ void SessionManager::TeardownSession(const std::shared_ptr<Session>& session)
     // thread still runs: it is stopped only after every teardown.
     if (committed_root)
     {
-        PostLayerJob([this, committed_root, label = session->usd_file, commit_slot]
-        {
+        PostLayerJob([this, committed_root, label = session->usd_file, commit_slot] {
             ReloadLayerPausingUsers(committed_root, label);
         });
     }
@@ -679,16 +694,21 @@ void SessionManager::TeardownSession(const std::shared_ptr<Session>& session)
 
     // Remove the on-disk sidecar so per-session files do not accumulate after
     // reaping. Best-effort; a failure is logged but not fatal.
-    if (!session->sidecar_path.empty())
+    if (!preserve && !session->sidecar_path.empty())
     {
         std::error_code ec;
         if (std::filesystem::exists(session->sidecar_path, ec))
         {
             std::filesystem::remove(session->sidecar_path, ec);
             if (ec)
-                IDTX_LOG(IDTX_ERROR, "Failed to remove sidecar '{}': {}",
-                         session->sidecar_path.string(), ec.message());
+                IDTX_LOG(IDTX_ERROR, "Failed to remove sidecar '{}': {}", session->sidecar_path.string(), ec.message());
         }
+    }
+    if (!preserve && session->persistence_policy == "persistent_workspace")
+    {
+        std::error_code ec;
+        std::filesystem::remove(m_sessions_dir_ / (session->id + ".checkpoint.json"), ec);
+        if (ec) IDTX_LOG(IDTX_ERROR, "Could not remove ended session checkpoint: {}", ec.message());
     }
 
     std::unique_lock lk(m_mutex_);
@@ -699,18 +719,40 @@ void SessionManager::TeardownSession(const std::shared_ptr<Session>& session)
 // REST-side API
 // ---------------------------------------------------------------------------
 
-std::shared_ptr<Session> SessionManager::Create(const std::string& usd_file,
-                                                idtx::dto::SessionMode mode,
-                                                std::string& out_error,
-                                                CreateStatus& out_status,
-                                                bool auto_commit)
+std::shared_ptr<Session> SessionManager::Create(const std::string& usd_file, idtx::dto::SessionMode mode,
+                                                std::string& out_error, CreateStatus& out_status, bool auto_commit,
+                                                const std::string& persistence_policy, const nlohmann::json& metadata)
 {
+    return OpenSession(usd_file, mode, out_error, out_status, auto_commit, persistence_policy, metadata);
+}
+
+std::shared_ptr<Session> SessionManager::OpenSession(const std::string& usd_file, idtx::dto::SessionMode mode,
+                                                     std::string& out_error, CreateStatus& out_status, bool auto_commit,
+                                                     const std::string& persistence_policy,
+                                                     const nlohmann::json& metadata, const nlohmann::json& recovery)
+{
+    if (persistence_policy != "ephemeral" && persistence_policy != "persistent_workspace")
+    {
+        out_error = "unknown persistence policy";
+        out_status = CreateStatus::StageOpenFailed;
+        return nullptr;
+    }
+    const auto idle_timeout = metadata.value("idle_timeout_seconds", m_idle_timeout_.count());
+    const auto ttl = metadata.value("ttl_seconds", std::int64_t{0});
+    if (idle_timeout < 0 || idle_timeout > 2592000 || ttl < 0 || ttl > 2592000 ||
+        (persistence_policy == "persistent_workspace" &&
+         ((metadata.contains("idle_timeout_seconds") && idle_timeout != 0) || ttl != 0)))
+    {
+        out_error = "invalid expiry policy; persistent workspaces require explicit end";
+        out_status = CreateStatus::StageOpenFailed;
+        return nullptr;
+    }
     std::filesystem::path resolved;
     auto vstatus = m_locator_.Resolve(usd_file, resolved);
     if (vstatus != idtx::utils::UsdFileLocator::Status::Ok)
     {
-        out_error  = std::string("USD file not found or invalid: ")
-                   + idtx::utils::UsdFileLocator::StatusToString(vstatus);
+        out_error =
+            std::string("USD file not found or invalid: ") + idtx::utils::UsdFileLocator::StatusToString(vstatus);
         out_status = CreateStatus::FileNotFound;
         IDTX_LOG(IDTX_WARN, "Session creation rejected ({}) for '{}'.",
                  idtx::utils::UsdFileLocator::StatusToString(vstatus), usd_file);
@@ -721,15 +763,25 @@ std::shared_ptr<Session> SessionManager::Create(const std::string& usd_file,
     // ("./a.usda", "my%20a.usda"), so the handshake, the session description,
     // LayerReloaded and every client agree on it.
     std::string canonical_usd_file;
-    if (m_locator_.ToUploadsRelative(resolved, canonical_usd_file)
-        != idtx::utils::UsdFileLocator::Status::Ok)
+    if (m_locator_.ToUploadsRelative(resolved, canonical_usd_file) != idtx::utils::UsdFileLocator::Status::Ok)
     {
         canonical_usd_file = usd_file;
     }
 
-    const std::string session_id  = idtx::utils::GenerateUuidV4();
-    const std::filesystem::path sidecar_path =
-        m_sessions_dir_ / (session_id + ".usda");
+    const std::string session_id =
+        recovery.is_null() ? idtx::utils::GenerateUuidV4() : recovery.at("session_id").get<std::string>();
+    const std::filesystem::path sidecar_path = m_sessions_dir_ / (session_id + ".usda");
+
+    // The source content and its revision must describe the same baseline.
+    // Uploads/commits hold this slot through reload, so opening a workspace
+    // cannot pair a cached old layer with the revision of a newly written file.
+    const auto baseline_slot = AcquireFileWriteSlot(kCommitTimeout);
+    if (!baseline_slot)
+    {
+        out_error = "source publication is still in progress";
+        out_status = CreateStatus::StageOpenFailed;
+        return nullptr;
+    }
 
     // The root layer, and every layer the stage composes, may already be in
     // use by other stages. Held until the session is registered, so a reload
@@ -747,29 +799,48 @@ std::shared_ptr<Session> SessionManager::Create(const std::string& usd_file,
     pxr::SdfLayerRefPtr root_layer = pxr::SdfLayer::FindOrOpen(resolved.string());
     if (!root_layer)
     {
-        out_error  = "Failed to open USD root layer";
+        out_error = "Failed to open USD root layer";
         out_status = CreateStatus::StageOpenFailed;
         IDTX_LOG(IDTX_ERROR, "SdfLayer::FindOrOpen returned null for '{}'.", resolved.string());
         return nullptr;
     }
 
+    if (metadata.value("profile", "legacy") == "embedded-v1")
+    {
+        out_error = EmbeddedLayerEligibility(root_layer);
+        if (!out_error.empty())
+        {
+            out_status = CreateStatus::StageOpenFailed;
+            return nullptr;
+        }
+    }
+    if (metadata.value("profile", "legacy") == "legacy" && !LegacyLayerAllowed(root_layer, m_locator_))
+    {
+        out_error = "incompatible_content_policy: legacy composition reaches a managed asset";
+        out_status = CreateStatus::StageOpenFailed;
+        return nullptr;
+    }
     const bool resuming = std::filesystem::exists(sidecar_path);
-    pxr::SdfLayerRefPtr sidecar_layer = resuming
-        ? pxr::SdfLayer::FindOrOpen(sidecar_path.string())
-        : pxr::SdfLayer::CreateNew(sidecar_path.string());
+    pxr::SdfLayerRefPtr sidecar_layer =
+        resuming ? pxr::SdfLayer::FindOrOpen(sidecar_path.string()) : pxr::SdfLayer::CreateNew(sidecar_path.string());
     if (!sidecar_layer)
     {
-        out_error  = "Failed to open session sidecar layer";
+        out_error = "Failed to open session sidecar layer";
         out_status = CreateStatus::StageOpenFailed;
-        IDTX_LOG(IDTX_ERROR, "Could not {} sidecar layer '{}'.",
-                 resuming ? "reopen" : "create", sidecar_path.string());
+        IDTX_LOG(IDTX_ERROR, "Could not {} sidecar layer '{}'.", resuming ? "reopen" : "create", sidecar_path.string());
+        return nullptr;
+    }
+    if (!recovery.is_null() && !sidecar_layer->ImportFromString(recovery.at("layer").get<std::string>()))
+    {
+        out_error = "invalid checkpoint layer";
+        out_status = CreateStatus::StageOpenFailed;
         return nullptr;
     }
 
     pxr::UsdStageRefPtr stage = pxr::UsdStage::Open(root_layer, sidecar_layer);
     if (!stage)
     {
-        out_error  = "Failed to open USD stage";
+        out_error = "Failed to open USD stage";
         out_status = CreateStatus::StageOpenFailed;
         IDTX_LOG(IDTX_ERROR, "UsdStage::Open returned null for '{}'.", resolved.string());
         return nullptr;
@@ -786,23 +857,75 @@ std::shared_ptr<Session> SessionManager::Create(const std::string& usd_file,
     //   3. Persistence and resume come for free from the named sidecar.
     stage->SetEditTarget(pxr::UsdEditTarget(stage->GetSessionLayer()));
 
-    auto session               = std::make_shared<Session>();
-    session->id                = session_id;
-    session->usd_file          = canonical_usd_file;
+    auto session = std::make_shared<Session>();
+    session->id = session_id;
+    session->usd_file = canonical_usd_file;
     session->usd_file_absolute = resolved;
-    session->stage             = stage;
-    session->mode              = mode;
-    session->auto_commit       = auto_commit;
-    session->sidecar_path      = sidecar_path;
-    session->created_at        = std::chrono::system_clock::now();
+    session->stage = stage;
+    session->mode = mode;
+    session->auto_commit = auto_commit;
+    session->sidecar_path = sidecar_path;
+    session->created_at = std::chrono::system_clock::now();
+    session->persistence_policy = persistence_policy;
+    session->idle_timeout_seconds = persistence_policy == "persistent_workspace" ? 0 : idle_timeout;
+    session->ttl_seconds = ttl;
+    session->persistence_metadata = metadata;
+    session->epoch = idtx::utils::GenerateUuidV4(); // a new incarnation after every restart
+    try
+    {
+        session->collaboration = CollaborationContract::FromMetadata(metadata);
+        if (session->collaboration && session->collaboration->mode != mode)
+            throw std::invalid_argument("content-policy mode differs from stored session mode");
+        session->base_revision = recovery.is_null() ? SessionPersistence::SourceRevision(resolved)
+                                                    : recovery.at("base_revision").get<std::string>();
+        session->content_revision = SessionPersistence::SourceRevision(resolved);
+        if (!recovery.is_null())
+        {
+            session->server_seq = recovery.at("durable_seq").get<std::uint64_t>();
+            session->durable_seq = session->server_seq.load();
+            session->operation_evidence.Restore(recovery.value("mutation_evidence", nlohmann::json::object()));
+            session->created_at = std::chrono::system_clock::time_point(
+                std::chrono::milliseconds(recovery.at("created_at").get<std::int64_t>()));
+            for (const auto& saved: recovery.value("operations", nlohmann::json::array()))
+            {
+                if (session->operations.size() >= 128) break;
+                CommitResult result;
+                const auto status = saved.value("status", "indeterminate");
+                result.status = status == "completed"                 ? CommitStatus::Ok
+                                : status == "nothing_to_commit"       ? CommitStatus::NothingToCommit
+                                : status == "source_version_conflict" ? CommitStatus::SourceConflict
+                                                                      : CommitStatus::WriteFailed;
+                result.error = saved.value("error", std::string{});
+                if (status == "pending" || status == "indeterminate") result.error = "indeterminate_after_restart";
+                result.durable_seq = saved.value("durable_seq", std::uint64_t{0});
+                result.source_revision = saved.value("source_revision", std::string{});
+                std::promise<CommitResult> promise;
+                auto future = promise.get_future().share();
+                promise.set_value(std::move(result));
+                session->operations.push_back({saved.at("operation_id").get<std::string>(),
+                                               saved.at("kind").get<std::string>(),
+                                               saved.value("idempotency_key", std::string{}),
+                                               saved.value("expected_revision", std::string{}), std::move(future)});
+            }
+        }
+        if (persistence_policy == "persistent_workspace" && !Checkpoint(*session, out_error))
+        {
+            out_status = CreateStatus::StageOpenFailed;
+            return nullptr;
+        }
+    }
+    catch (const std::exception& e)
+    {
+        out_error = e.what();
+        out_status = CreateStatus::StageOpenFailed;
+        return nullptr;
+    }
 
     // The handler holds a plain pointer: TeardownSession() waits for the
     // consumer to go idle before the session can be released, so the pointer
     // never outlives a running command.
-    session->commands = SessionCommandScheduler::Create(
-        m_executor_,
-        [this, raw = session.get()](SessionCommand&& command)
-        {
+    session->commands =
+        SessionCommandScheduler::Create(m_executor_, [this, raw = session.get()](SessionCommand&& command) {
             ProcessCommand(*raw, std::move(command));
         });
 
@@ -816,8 +939,8 @@ std::shared_ptr<Session> SessionManager::Create(const std::string& usd_file,
     }
 
     out_status = CreateStatus::Ok;
-    IDTX_LOG(IDTX_INFO, "Created session {} for '{}'{}.",
-             session->id, canonical_usd_file, resuming ? " (resumed from sidecar)" : "");
+    IDTX_LOG(IDTX_INFO, "Created session {} for '{}'{}.", session->id, canonical_usd_file,
+             resuming ? " (resumed from sidecar)" : "");
     return session;
 }
 
@@ -833,7 +956,8 @@ std::vector<std::shared_ptr<Session>> SessionManager::List() const
     std::shared_lock lk(m_mutex_);
     std::vector<std::shared_ptr<Session>> result;
     result.reserve(m_sessions_.size());
-    for (auto& [id, session] : m_sessions_) result.push_back(session);
+    for (auto& [id, session]: m_sessions_)
+        result.push_back(session);
     return result;
 }
 
@@ -851,6 +975,7 @@ bool SessionManager::Destroy(const std::string& id)
         auto it = m_sessions_.find(id);
         if (it == m_sessions_.end()) return false;
         victim = it->second;
+        victim->retain_checkpoint = false;
         m_sessions_.erase(it);
         m_closing_.push_back(victim);
     }
@@ -863,16 +988,14 @@ bool SessionManager::Destroy(const std::string& id)
     return true;
 }
 
-std::vector<std::shared_ptr<Session>>
-SessionManager::FindByUsdFile(const std::string& usd_file) const
+std::vector<std::shared_ptr<Session>> SessionManager::FindByUsdFile(const std::string& usd_file) const
 {
     std::vector<std::shared_ptr<Session>> matches;
     std::shared_lock lk(m_mutex_);
     matches.reserve(m_sessions_.size());
-    for (const auto& [id, session] : m_sessions_)
+    for (const auto& [id, session]: m_sessions_)
     {
-        if (session && session->usd_file == usd_file)
-            matches.push_back(session);
+        if (session && session->usd_file == usd_file) matches.push_back(session);
     }
     return matches;
 }
@@ -888,8 +1011,7 @@ bool SessionManager::ReloadSharedLayer(const std::string& usd_file, FileWriteSlo
 
     // `hold` lives in the job and is released when the job is destroyed,
     // after the reload.
-    return PostLayerJob([this, usd_file, path = resolved.string(), hold = std::move(hold)]
-    {
+    return PostLayerJob([this, usd_file, path = resolved.string(), hold = std::move(hold)] {
         // Resolved exactly as Create() opens it, so this finds the same
         // layer. The registry lookup is thread-safe, and all reloads run on
         // this thread, so none is in progress.
@@ -948,24 +1070,21 @@ void SessionManager::LayerThreadRun()
     }
 }
 
-std::vector<std::shared_ptr<Session>>
-SessionManager::SessionsUsingLayer(const pxr::SdfLayerHandle& layer) const
+std::vector<std::shared_ptr<Session>> SessionManager::SessionsUsingLayer(const pxr::SdfLayerHandle& layer) const
 {
     std::vector<std::shared_ptr<Session>> users;
-    const auto uses = [&layer](const std::shared_ptr<Session>& session)
-    {
-        return session
-            && std::find(session->used_layers.begin(), session->used_layers.end(), layer)
-                   != session->used_layers.end();
+    const auto uses = [&layer](const std::shared_ptr<Session>& session) {
+        return session &&
+               std::find(session->used_layers.begin(), session->used_layers.end(), layer) != session->used_layers.end();
     };
 
     std::shared_lock lk(m_mutex_);
-    for (const auto& [id, session] : m_sessions_)
+    for (const auto& [id, session]: m_sessions_)
     {
         (void)id;
         if (uses(session)) users.push_back(session);
     }
-    for (const auto& session : m_closing_)
+    for (const auto& session: m_closing_)
     {
         if (uses(session)) users.push_back(session);
     }
@@ -991,21 +1110,18 @@ void SessionManager::RefreshUsedLayers(Session& session)
     //  - Explicit change propagation after reloading a clip file: the stage
     //    is not notified, so the listener sends nothing, and affected clients
     //    must be told some other way (for example re-broadcast or refetch).
-    session.used_layers = session.stage
-        ? session.stage->GetUsedLayers(/*includeClipLayers=*/false)
-        : pxr::SdfLayerHandleVector{};
+    session.used_layers =
+        session.stage ? session.stage->GetUsedLayers(/*includeClipLayers=*/false) : pxr::SdfLayerHandleVector{};
 }
 
-bool SessionManager::ReloadLayerPausingUsers(const pxr::SdfLayerHandle& layer,
-                                             const std::string& requested_usd_file)
+bool SessionManager::ReloadLayerPausingUsers(const pxr::SdfLayerHandle& layer, const std::string& requested_usd_file)
 {
     if (!layer) return false;
 
     // Named after the file itself, not after how the caller spelled it, so
     // LayerReloaded matches what every client resolved.
     std::string usd_file;
-    if (m_locator_.ToUploadsRelative(layer->GetRealPath(), usd_file)
-        != idtx::utils::UsdFileLocator::Status::Ok)
+    if (m_locator_.ToUploadsRelative(layer->GetRealPath(), usd_file) != idtx::utils::UsdFileLocator::Status::Ok)
     {
         usd_file = requested_usd_file;
     }
@@ -1021,7 +1137,7 @@ bool SessionManager::ReloadLayerPausingUsers(const pxr::SdfLayerHandle& layer,
     const std::vector<std::shared_ptr<Session>> users = SessionsUsingLayer(layer);
     std::vector<const Session*> paused;
     paused.reserve(users.size());
-    for (const auto& session : users)
+    for (const auto& session: users)
     {
         if (session->commands) session->commands->Pause();
         paused.push_back(session.get());
@@ -1046,7 +1162,7 @@ bool SessionManager::ReloadLayerPausingUsers(const pxr::SdfLayerHandle& layer,
 
     if (ok)
     {
-        for (const auto& session : users)
+        for (const auto& session: users)
         {
             // A session's own edits of a prim the file no longer has are
             // dropped. Its notices belong to this reload, so they run under
@@ -1058,24 +1174,39 @@ bool SessionManager::ReloadLayerPausingUsers(const pxr::SdfLayerHandle& layer,
                 context.paused = &paused;
                 const AuthoringScope authoring(context);
                 pxr::SdfChangeBlock block;
-                if (DropSpecsOfRemovedPrims(*session) > 0)
+                if (!session->collaboration && session->persistence_policy != "persistent_workspace" &&
+                    DropSpecsOfRemovedPrims(*session) > 0)
                     session->dirty.store(true, std::memory_order_relaxed);
             }
             catch (const std::exception& e)
             {
-                IDTX_LOG(IDTX_ERROR, "Session {}: dropping edits of prims removed by '{}' threw: {}",
-                         session->id, usd_file, e.what());
+                IDTX_LOG(IDTX_ERROR, "Session {}: dropping edits of prims removed by '{}' threw: {}", session->id,
+                         usd_file, e.what());
             }
 
+            if (session->usd_file == usd_file)
+            {
+                std::lock_guard lock(session->persistence_mutex);
+                try
+                {
+                    session->content_revision = SessionPersistence::SourceRevision(session->usd_file_absolute);
+                }
+                catch (const std::exception& error)
+                {
+                    session->content_revision.clear();
+                    IDTX_LOG(IDTX_ERROR, "Cannot identify reloaded source revision: {}", error.what());
+                }
+            }
             AnnounceLayerReloaded(*session, usd_file);
         }
     }
 
     // The reload may have added or removed sublayers, references or payloads.
-    for (const auto& session : users) RefreshUsedLayers(*session);
+    for (const auto& session: users)
+        RefreshUsedLayers(*session);
 
     layers.unlock();
-    for (const auto& session : users)
+    for (const auto& session: users)
     {
         if (session->commands) session->commands->Resume();
     }
@@ -1096,6 +1227,7 @@ void SessionManager::AnnounceLayerReloaded(Session& session, const std::string& 
     idtxcore::BaseMessage msg;
     msg.set_session_id(session.id);
     msg.set_server_seq(seq);
+    if (session.collaboration) msg.set_epoch(session.epoch);
     auto* reloaded = msg.mutable_layer_reloaded();
     reloaded->set_usd_path(usd_file);
     reloaded->set_usd_uri(DownloadUri(usd_file));
@@ -1105,8 +1237,9 @@ void SessionManager::AnnounceLayerReloaded(Session& session, const std::string& 
     // No snapshot is pushed: a client asks for one once it has rebuilt its
     // stage, so the snapshot never arrives while it is still reloading.
     std::shared_lock lk(session.clients_mutex);
-    for (const auto& [id, conn] : session.clients)
+    for (const auto& [id, conn]: session.clients)
     {
+        if (session.collaboration && !session.collaboration->Authorize(id, "read")) continue;
         conn->send_binary(payload);
         session.versions.RecordSent(id, seq);
     }
@@ -1116,10 +1249,9 @@ void SessionManager::AnnounceLayerReloaded(Session& session, const std::string& 
 // Websocket-side API
 // ---------------------------------------------------------------------------
 
-SessionManager::AttachStatus SessionManager::AttachClient(
-    const std::string& session_id,
-    const ConnectionId connection_id,
-    crow::websocket::connection* conn)
+SessionManager::AttachStatus SessionManager::AttachClient(const std::string& session_id,
+                                                          const ConnectionId connection_id,
+                                                          crow::websocket::connection* conn)
 {
     auto session = Get(session_id);
     if (!session)
@@ -1128,18 +1260,14 @@ SessionManager::AttachStatus SessionManager::AttachClient(
         return AttachStatus::UnknownSession;
     }
     std::unique_lock lk(session->clients_mutex);
-    if (session->mode == idtx::dto::SessionMode::SingleEdit
-        && !session->clients.empty())
+    if (session->mode == idtx::dto::SessionMode::SingleEdit && !session->clients.empty())
     {
-        IDTX_LOG(IDTX_WARN,
-                 "AttachClient: rejecting second editor on single_edit session {}.",
-                 session_id);
+        IDTX_LOG(IDTX_WARN, "AttachClient: rejecting second editor on single_edit session {}.", session_id);
         return AttachStatus::SingleEditBusy;
     }
     session->clients.insert_or_assign(connection_id, conn);
     session->empty_since.reset();
-    IDTX_LOG(IDTX_INFO, "Client attached to session {} (now {} clients).",
-             session_id, session->clients.size());
+    IDTX_LOG(IDTX_INFO, "Client attached to session {} (now {} clients).", session_id, session->clients.size());
     return AttachStatus::Ok;
 }
 
@@ -1156,10 +1284,8 @@ void SessionManager::DetachClient(Session& session, ConnectionId connection_id)
 {
     std::unique_lock lk(session.clients_mutex);
     session.clients.erase(connection_id);
-    if (session.clients.empty())
-        session.empty_since = std::chrono::steady_clock::now();
-    IDTX_LOG(IDTX_INFO, "Client detached from session {} (now {} clients).",
-             session.id, session.clients.size());
+    if (session.clients.empty()) session.empty_since = std::chrono::steady_clock::now();
+    IDTX_LOG(IDTX_INFO, "Client detached from session {} (now {} clients).", session.id, session.clients.size());
 }
 
 // ---------------------------------------------------------------------------
@@ -1179,11 +1305,9 @@ SessionManager::SubmitStatus SessionManager::SubmitPriority(Session& session, Se
 }
 
 SessionManager::SubmitStatus SessionManager::SubmitTransformCommand(
-    const std::string& session_id,
-    std::unique_ptr<const idtxcore::TransformUpdate> update,
-    ConnectionId origin,
-    std::uint64_t request_id,
-    std::uint64_t base_seq) const {
+    const std::string& session_id, std::unique_ptr<const idtxcore::TransformUpdate> update, ConnectionId origin,
+    std::uint64_t request_id, std::uint64_t base_seq) const
+{
     auto session = Get(session_id);
     if (!session)
     {
@@ -1192,8 +1316,7 @@ SessionManager::SubmitStatus SessionManager::SubmitTransformCommand(
     }
     if (!update) return SubmitStatus::Accepted; // nothing to apply
 
-    const auto status = Submit(*session,
-                               TransformCommand(std::move(update), origin, request_id, base_seq));
+    const auto status = Submit(*session, TransformCommand(std::move(update), origin, request_id, base_seq));
     if (status == SubmitStatus::QueueFull)
     {
         IDTX_LOG(IDTX_WARN, "Session {} command queue is full; rejecting update.", session_id);
@@ -1201,8 +1324,7 @@ SessionManager::SubmitStatus SessionManager::SubmitTransformCommand(
     return status;
 }
 
-void SessionManager::SubmitCorrectionCommand(const std::string& session_id,
-                                             ConnectionId connection_id,
+void SessionManager::SubmitCorrectionCommand(const std::string& session_id, ConnectionId connection_id,
                                              std::shared_ptr<PendingCorrection> request) const
 {
     if (!request) return;
@@ -1218,35 +1340,32 @@ void SessionManager::SubmitCorrectionCommand(const std::string& session_id,
     {
         request->queued.store(false);
         if (status == SubmitStatus::QueueFull)
-            IDTX_LOG(IDTX_WARN, "Session {}: correction queue is full; dropping correction for '{}'.",
-                     session_id, request->prim_path);
+            IDTX_LOG(IDTX_WARN, "Session {}: correction queue is full; dropping correction for '{}'.", session_id,
+                     request->prim_path);
     }
 }
 
-SessionManager::SubmitStatus SessionManager::SubmitJoinSnapshotCommand(
-    const std::string& session_id,
-    ConnectionId connection_id)
+SessionManager::SubmitStatus SessionManager::SubmitJoinSnapshotCommand(const std::string& session_id,
+                                                                       ConnectionId connection_id)
 {
     auto session = Get(session_id);
     if (!session) return SubmitStatus::UnknownSession;
     return Submit(*session, SnapshotCommand{connection_id, /*request_id=*/0});
 }
 
-SessionManager::SubmitStatus SessionManager::SubmitSnapshotRequestCommand(
-    const std::string& session_id,
-    ConnectionId connection_id,
-    std::uint64_t request_id)
+SessionManager::SubmitStatus SessionManager::SubmitSnapshotRequestCommand(const std::string& session_id,
+                                                                          ConnectionId connection_id,
+                                                                          std::uint64_t request_id)
 {
     auto session = Get(session_id);
     if (!session) return SubmitStatus::UnknownSession;
     return Submit(*session, SnapshotCommand{connection_id, request_id});
 }
 
-SessionManager::SubmitStatus SessionManager::SubmitCreatePrimCommand(
-    const std::string& session_id,
-    idtxcore::CreatePrimRequest request,
-    ConnectionId origin,
-    std::uint64_t request_id) const
+SessionManager::SubmitStatus SessionManager::SubmitCreatePrimCommand(const std::string& session_id,
+                                                                     idtxcore::CreatePrimRequest request,
+                                                                     ConnectionId origin,
+                                                                     std::uint64_t request_id) const
 {
     auto session = Get(session_id);
     if (!session)
@@ -1255,25 +1374,21 @@ SessionManager::SubmitStatus SessionManager::SubmitCreatePrimCommand(
         return SubmitStatus::UnknownSession;
     }
 
-    CreatePrimCommand command(
-        std::make_unique<const idtxcore::CreatePrimRequest>(std::move(request)),
-        origin, request_id);
+    CreatePrimCommand command(std::make_unique<const idtxcore::CreatePrimRequest>(std::move(request)), origin,
+                              request_id);
 
     const auto status = Submit(*session, std::move(command));
     if (status == SubmitStatus::QueueFull)
     {
-        IDTX_LOG(IDTX_WARN, "Session {} command queue is full; rejecting prim creation.",
-                 session_id);
+        IDTX_LOG(IDTX_WARN, "Session {} command queue is full; rejecting prim creation.", session_id);
     }
     return status;
 }
 
-SessionManager::SubmitStatus SessionManager::SubmitSetPrimActiveCommand(
-    const std::string& session_id,
-    std::string prim_path,
-    bool active,
-    ConnectionId origin,
-    std::uint64_t request_id) const
+SessionManager::SubmitStatus SessionManager::SubmitSetPrimActiveCommand(const std::string& session_id,
+                                                                        std::string prim_path, bool active,
+                                                                        ConnectionId origin,
+                                                                        std::uint64_t request_id) const
 {
     auto session = Get(session_id);
     if (!session)
@@ -1283,24 +1398,21 @@ SessionManager::SubmitStatus SessionManager::SubmitSetPrimActiveCommand(
     }
 
     SetPrimActiveCommand command;
-    command.prim_path  = std::move(prim_path);
-    command.active     = active;
-    command.origin     = origin;
+    command.prim_path = std::move(prim_path);
+    command.active = active;
+    command.origin = origin;
     command.request_id = request_id;
 
     const auto status = Submit(*session, std::move(command));
     if (status == SubmitStatus::QueueFull)
     {
-        IDTX_LOG(IDTX_WARN, "Session {} command queue is full; rejecting prim active-state change.",
-                 session_id);
+        IDTX_LOG(IDTX_WARN, "Session {} command queue is full; rejecting prim active-state change.", session_id);
     }
     return status;
 }
 
 SessionManager::SubmitStatus SessionManager::SubmitSetPrimAttributesCommand(
-    const std::string& session_id,
-    const idtxcore::SetPrimAttributesRequest& request,
-    ConnectionId origin,
+    const std::string& session_id, const idtxcore::SetPrimAttributesRequest& request, ConnectionId origin,
     std::uint64_t request_id) const
 {
     auto session = Get(session_id);
@@ -1314,19 +1426,17 @@ SessionManager::SubmitStatus SessionManager::SubmitSetPrimAttributesCommand(
     // by command count, not payload bytes.
     if (AttributeRequestExceedsBudget(request))
     {
-        IDTX_LOG(IDTX_WARN,
-                 "Session {}: attribute request exceeds admission budget; rejecting.", session_id);
+        IDTX_LOG(IDTX_WARN, "Session {}: attribute request exceeds admission budget; rejecting.", session_id);
         return SubmitStatus::RequestTooLarge;
     }
 
-    SetPrimAttributesCommand command(
-        std::make_unique<const idtxcore::SetPrimAttributesRequest>(request), origin, request_id);
+    SetPrimAttributesCommand command(std::make_unique<const idtxcore::SetPrimAttributesRequest>(request), origin,
+                                     request_id);
 
     const auto status = Submit(*session, std::move(command));
     if (status == SubmitStatus::QueueFull)
     {
-        IDTX_LOG(IDTX_WARN, "Session {} command queue is full; rejecting attribute batch.",
-                 session_id);
+        IDTX_LOG(IDTX_WARN, "Session {} command queue is full; rejecting attribute batch.", session_id);
     }
     return status;
 }
@@ -1352,17 +1462,14 @@ void SessionManager::ProcessCommand(Session& session, SessionCommand&& command)
         std::shared_lock<idtx::concurrency::SharedLayerLock> layers;
         // Only the commands checked here will make the scheduler try to take the lock.
         const auto* create_prim = std::get_if<CreatePrimCommand>(&command);
-        const bool  creates_ref = create_prim && create_prim->request
-            && create_prim->request->type() == idtxcore::PRIM_TYPE_REF;
-        if (creates_ref
-            || std::holds_alternative<SetPrimActiveCommand>(command))
+        const bool creates_ref =
+            create_prim && create_prim->request && create_prim->request->type() == idtxcore::PRIM_TYPE_REF;
+        if (creates_ref || std::holds_alternative<SetPrimActiveCommand>(command))
         {
             const std::weak_ptr<SessionCommandScheduler> scheduler = session.commands;
-            if (!idtx::concurrency::SharedLayers().try_lock_shared_or_notify(
-                    [scheduler]
-                    {
-                        if (auto resumed = scheduler.lock()) resumed->Resume();
-                    }))
+            if (!idtx::concurrency::SharedLayers().try_lock_shared_or_notify([scheduler] {
+                    if (auto resumed = scheduler.lock()) resumed->Resume();
+                }))
             {
                 // Commands for which the scheduler needs the lock but cannot have it yet are deferred.
                 session.commands->DeferCurrent(std::move(command));
@@ -1377,7 +1484,145 @@ void SessionManager::ProcessCommand(Session& session, SessionCommand&& command)
             layers = std::shared_lock(idtx::concurrency::SharedLayers(), std::adopt_lock);
         }
 
-        const AuthoringScope authoring({&session});
+        AuthoringContext context;
+        context.session = &session;
+        bool execute = true;
+        std::visit(
+            [&](auto& cmd) {
+                using T = std::decay_t<decltype(cmd)>;
+                if constexpr (std::is_same_v<T, TransformCommand> || std::is_same_v<T, CreatePrimCommand> ||
+                              std::is_same_v<T, SetPrimActiveCommand> || std::is_same_v<T, SetPrimAttributesCommand>)
+                {
+                    context.origin = cmd.origin;
+                    context.request_id = cmd.request_id;
+                    if (!session.collaboration) return;
+                    std::string operation, path, fingerprint;
+                    if constexpr (std::is_same_v<T, TransformCommand>)
+                    {
+                        operation = "transform";
+                        path = cmd.update->prim_path();
+                        fingerprint = operation + std::to_string(cmd.base_seq) + cmd.update->SerializeAsString();
+                    }
+                    else if constexpr (std::is_same_v<T, CreatePrimCommand>)
+                    {
+                        operation = "create";
+                        path = cmd.request->parent_path();
+                        fingerprint = operation + cmd.request->SerializeAsString();
+                    }
+                    else if constexpr (std::is_same_v<T, SetPrimActiveCommand>)
+                    {
+                        operation = "active";
+                        path = cmd.prim_path;
+                        fingerprint = operation + path + (cmd.active ? "1" : "0");
+                    }
+                    else
+                    {
+                        operation = "attributes";
+                        path = cmd.request->prim_path();
+                        fingerprint = operation + cmd.request->SerializeAsString();
+                    }
+                    const auto reject = [&](const std::string& error) {
+                        if constexpr (std::is_same_v<T, SetPrimAttributesCommand>)
+                            SendSetPrimAttributesAck(
+                                session, cmd.origin, cmd.request_id, path, session.server_seq.load(),
+                                AllFailed(*cmd.request, error == "permission_denied"
+                                                            ? idtxcore::ATTRIBUTE_FAILURE_PERMISSION_DENIED
+                                                            : idtxcore::ATTRIBUTE_FAILURE_CONTENT_POLICY));
+                        else
+                            SendAck(session, cmd.origin, cmd.request_id, false, error.c_str());
+                        execute = false;
+                    };
+                    std::string error;
+                    if (!session.collaboration->AuthorizeMutation(cmd.origin, operation, path, error))
+                    {
+                        reject(error);
+                        return;
+                    }
+                    const auto member = session.collaboration->MembershipFor(cmd.origin);
+                    if (!member)
+                    {
+                        reject("permission_denied");
+                        return;
+                    }
+                    session.operation_evidence.PruneWatermarks(
+                        [&](const std::string& id) { return session.collaboration->LiveMembership(id); });
+                    const auto evidence =
+                        session.operation_evidence.Begin(member->id, cmd.request_id, fingerprint, member->principal);
+                    if (evidence.status != OperationEvidence::Status::New)
+                    {
+                        execute = false;
+                        if (evidence.status == OperationEvidence::Status::Replay)
+                        {
+                            idtxcore::BaseMessage replay;
+                            replay.set_session_id(session.id);
+                            replay.set_request_id(cmd.request_id);
+                            replay.set_server_seq(session.server_seq.load());
+                            replay.set_epoch(session.epoch);
+                            replay.set_origin_membership_id(member->id);
+                            auto* receipt = replay.mutable_mutation_receipt();
+                            receipt->set_status(evidence.frames.empty() ? "indeterminate" : "retained");
+                            for (const auto& frame: evidence.frames)
+                                receipt->add_canonical_frames(frame);
+                            SendToConnection(session, cmd.origin, replay.SerializeAsString());
+                        }
+                        else
+                            reject(evidence.status == OperationEvidence::Status::Expired   ? "result_expired"
+                                   : evidence.status == OperationEvidence::Status::Invalid ? "request_id_required"
+                                                                                           : "request_id_reused");
+                        return;
+                    }
+                    // Rejected outcomes also need bounded durable evidence; this
+                    // schedules a checkpoint without advancing the scene sequence.
+                    if (session.persistence_policy == "persistent_workspace") session.dirty.store(true);
+                    if (!PlainPrimPath(path))
+                    {
+                        reject("invalid_path");
+                        return;
+                    }
+                    if constexpr (std::is_same_v<T, CreatePrimCommand>)
+                    {
+                        // v1 allows built-in data prims only. Asset references require
+                        // a future catalog with validated transitive dependencies.
+                        if (cmd.request->type() == idtxcore::PRIM_TYPE_REF || cmd.request->has_reference_path() ||
+                            cmd.request->has_ref_type())
+                        {
+                            reject("asset_not_eligible");
+                            return;
+                        }
+                        if (!BoundedNumbers(*cmd.request))
+                        {
+                            reject("invalid_value");
+                            return;
+                        }
+                        std::set<pxr::SdfPath> paths;
+                        for (const auto& layer: {session.stage->GetRootLayer(), session.stage->GetSessionLayer()})
+                            layer->Traverse(pxr::SdfPath::AbsoluteRootPath(), [&](const pxr::SdfPath& p) {
+                                if (p.IsPrimPath()) paths.insert(p);
+                            });
+                        if (paths.size() >= session.collaboration->max_prim_count)
+                        {
+                            reject("prim_quota");
+                            return;
+                        }
+                    }
+                    else if constexpr (std::is_same_v<T, TransformCommand>)
+                    {
+                        if (!BoundedNumbers(*cmd.update))
+                        {
+                            reject("invalid_value");
+                            return;
+                        }
+                    }
+                }
+                else if constexpr (std::is_same_v<T, SnapshotCommand> || std::is_same_v<T, CorrectionCommand>)
+                {
+                    if (session.collaboration && !session.collaboration->Authorize(cmd.connection, "read"))
+                        execute = false;
+                }
+            },
+            command);
+        if (!execute) return;
+        const AuthoringScope authoring(context);
         std::visit([this, &session](auto& cmd) { HandleCommand(session, cmd); }, command);
     }
     catch (const std::exception& e)
@@ -1399,26 +1644,28 @@ void SessionManager::HandleCommand(Session& session, TransformCommand& command)
     // already sent to the client, and an invalid base is a client bug.
     switch (session.versions.CheckUpdate(command.origin, prim_path, command.base_seq))
     {
-        case UpdateBaseStatus::Stale:
-            IDTX_LOG(IDTX_DEBUG, "Session {}: stale update of '{}' (base {}).",
-                     session.id, prim_path, command.base_seq);
-            SendAck(session, command.origin, command.request_id, false, "stale");
-            return;
-        case UpdateBaseStatus::InvalidBase:
-            IDTX_LOG(IDTX_WARN,
-                     "Session {}: update of '{}' has base {}, which was never sent to the client.",
-                     session.id, prim_path, command.base_seq);
-            SendAck(session, command.origin, command.request_id, false, "invalid_base");
-            return;
-        case UpdateBaseStatus::Current:
-            break;
+    case UpdateBaseStatus::Stale:
+        IDTX_LOG(IDTX_DEBUG, "Session {}: stale update of '{}' (base {}).", session.id, prim_path, command.base_seq);
+        SendAck(session, command.origin, command.request_id, false, "stale");
+        return;
+    case UpdateBaseStatus::InvalidBase:
+        IDTX_LOG(IDTX_WARN, "Session {}: update of '{}' has base {}, which was never sent to the client.", session.id,
+                 prim_path, command.base_seq);
+        SendAck(session, command.origin, command.request_id, false, "invalid_base");
+        return;
+    case UpdateBaseStatus::Current:
+        break;
     }
 
     bool ok = false;
     try
     {
         // Lets the listener suppress the echo back to the origin.
-        const AuthoringScope authoring({&session, command.origin});
+        AuthoringContext context;
+        context.session = &session;
+        context.origin = command.origin;
+        context.request_id = command.request_id;
+        const AuthoringScope authoring(context);
         ok = TransformDispatcher::Apply(session.stage, *command.update);
     }
     catch (const std::exception& e)
@@ -1448,32 +1695,54 @@ void SessionManager::HandleCommand(Session& session, CreatePrimCommand& command)
     }
 
     const idtxcore::CreatePrimRequest& req = *command.request;
+    if (!session.collaboration && req.type() == idtxcore::PRIM_TYPE_REF)
+    {
+        ReferencePathResolver::Resolved resolved;
+        if (ReferencePathResolver::Resolve(req.reference_path(), m_locator_.GetRoot(), session.stage->GetRootLayer(),
+                                           resolved) == ReferencePathResolver::Status::Ok &&
+            !LegacyLayerAllowed(pxr::SdfLayer::FindOrOpen(resolved.authored_asset), m_locator_))
+        {
+            SendAck(session, command.origin, command.request_id, false, "incompatible_content_policy");
+            return;
+        }
+    }
 
     // Author the prim. current_origin is set for consistency with the transform
     // path; create_in_progress makes the TfNotice listener skip the resync this
     // authoring fires, because the creation is broadcast explicitly below.
     CreatedPrim created;
+    pxr::SdfLayerRefPtr backup;
+    if (session.collaboration)
+    {
+        backup = pxr::SdfLayer::CreateAnonymous();
+        backup->TransferContent(session.stage->GetSessionLayer());
+    }
     PrimDispatcher::CreatePrimStatus status = PrimDispatcher::CreatePrimStatus::Failed;
     try
     {
-       
+
         AuthoringContext context;
-        context.session  = &session;
-        context.origin   = command.origin;
+        context.session = &session;
+        context.origin = command.origin;
         context.creating = true;
         const AuthoringScope authoring(context);
         status = PrimDispatcher::Create(session.stage, req, m_locator_.GetRoot(), created);
+        if (backup && (status != PrimDispatcher::CreatePrimStatus::Ok ||
+                       ((req.has_seperate() || req.has_matrix()) && !created.has_transform)))
+        {
+            session.stage->GetSessionLayer()->TransferContent(backup);
+            status = PrimDispatcher::CreatePrimStatus::Failed;
+        }
     }
     catch (const std::exception& e)
     {
         IDTX_LOG(IDTX_ERROR, "CreatePrim threw in session {}: {}", session.id, e.what());
     }
-    
+
     // Regardless of the outcome of a reference/payload prim authoring, we refresh the shared layers as safety net.
     // This ensures the usd layers are always up-to-date. Still under SharedLayers(), so no reload reads the list
     // meanwhile.
-    if (req.type() == idtxcore::PRIM_TYPE_REF)
-        RefreshUsedLayers(session);
+    if (req.type() == idtxcore::PRIM_TYPE_REF) RefreshUsedLayers(session);
 
     if (status != PrimDispatcher::CreatePrimStatus::Ok)
     {
@@ -1494,15 +1763,29 @@ void SessionManager::HandleCommand(Session& session, CreatePrimCommand& command)
     // follows and only creates based on this message. The local transform is echoed verbatim so
     // clients can place the prim themselves — but only when it was actually authored; a transform
     // that could not be applied (prim not xformable) is dropped by SerializeCreatePrimBroadcast.
+    idtxcore::CreatePrimRequest canonical = req;
+    if (session.collaboration && created.has_transform)
+    {
+        idtxcore::SeparateTransform separate;
+        idtxcore::Matrix4dTransform matrix;
+        bool use_matrix = false;
+        const auto spec = session.stage->GetSessionLayer()->GetPrimAtPath(pxr::SdfPath(created.prim_path));
+        if (TransformDispatcher::ReadAuthoredLocalTransform(spec, separate, matrix, use_matrix))
+        {
+            if (use_matrix)
+                *canonical.mutable_matrix() = matrix;
+            else
+                *canonical.mutable_seperate() = separate;
+        }
+    }
     const std::string payload =
-        SerializeCreatePrimBroadcast(session, req.parent_path(), req.type(), created, seq, &req);
+        SerializeCreatePrimBroadcast(session, req.parent_path(), req.type(), created, seq, &canonical);
     BroadcastToAll(session, payload, seq);
 
     // Ack after the broadcast; SendAck stamps the current server_seq (== seq).
     SendAck(session, command.origin, command.request_id, true, nullptr);
 
-    IDTX_LOG(IDTX_INFO, "Session {}: created '{}' under '{}'.",
-             session.id, created.prim_path, req.parent_path());
+    IDTX_LOG(IDTX_INFO, "Session {}: created '{}' under '{}'.", session.id, created.prim_path, req.parent_path());
 }
 
 void SessionManager::HandleCommand(Session& session, SetPrimActiveCommand& command)
@@ -1522,8 +1805,8 @@ void SessionManager::HandleCommand(Session& session, SetPrimActiveCommand& comma
     try
     {
         AuthoringContext context;
-        context.session        = &session;
-        context.origin         = command.origin;
+        context.session = &session;
+        context.origin = command.origin;
         context.setting_active = true;
         const AuthoringScope authoring(context);
         status = PrimDispatcher::SetActive(session.stage, command.prim_path, command.active);
@@ -1542,23 +1825,23 @@ void SessionManager::HandleCommand(Session& session, SetPrimActiveCommand& comma
 
     switch (status)
     {
-        case PrimDispatcher::SetActiveStatus::InvalidPath:
-        case PrimDispatcher::SetActiveStatus::NotFound:
-            SendAck(session, command.origin, command.request_id, false, "unknown_prim");
-            return;
-        case PrimDispatcher::SetActiveStatus::NotDeletable:
-            SendAck(session, command.origin, command.request_id, false, "not_deletable");
-            return;
-        case PrimDispatcher::SetActiveStatus::Failed:
-            SendAck(session, command.origin, command.request_id, false, "apply_failed");
-            return;
-        case PrimDispatcher::SetActiveStatus::AlreadyInState:
-            // Idempotent: the prim already had the requested state, so there is
-            // nothing to broadcast. Ack ok with the current (unchanged) seq.
-            SendAck(session, command.origin, command.request_id, true, nullptr);
-            return;
-        case PrimDispatcher::SetActiveStatus::Ok:
-            break;
+    case PrimDispatcher::SetActiveStatus::InvalidPath:
+    case PrimDispatcher::SetActiveStatus::NotFound:
+        SendAck(session, command.origin, command.request_id, false, "unknown_prim");
+        return;
+    case PrimDispatcher::SetActiveStatus::NotDeletable:
+        SendAck(session, command.origin, command.request_id, false, "not_deletable");
+        return;
+    case PrimDispatcher::SetActiveStatus::Failed:
+        SendAck(session, command.origin, command.request_id, false, "apply_failed");
+        return;
+    case PrimDispatcher::SetActiveStatus::AlreadyInState:
+        // Idempotent: the prim already had the requested state, so there is
+        // nothing to broadcast. Ack ok with the current (unchanged) seq.
+        SendAck(session, command.origin, command.request_id, true, nullptr);
+        return;
+    case PrimDispatcher::SetActiveStatus::Ok:
+        break;
     }
 
     session.dirty.store(true, std::memory_order_relaxed);
@@ -1567,62 +1850,80 @@ void SessionManager::HandleCommand(Session& session, SetPrimActiveCommand& comma
     const std::uint64_t seq = session.server_seq.fetch_add(1) + 1;
     session.versions.RecordChange(command.prim_path, seq, command.origin);
 
-    const std::string payload =
-        SerializeSetPrimActiveBroadcast(session, command.prim_path, command.active, seq);
+    const std::string payload = SerializeSetPrimActiveBroadcast(session, command.prim_path, command.active, seq);
     BroadcastToAll(session, payload, seq);
 
     SendAck(session, command.origin, command.request_id, true, nullptr);
 
-    IDTX_LOG(IDTX_INFO, "Session {}: set active={} on '{}'.",
-             session.id, command.active, command.prim_path);
+    IDTX_LOG(IDTX_INFO, "Session {}: set active={} on '{}'.", session.id, command.active, command.prim_path);
 }
 
 void SessionManager::HandleCommand(Session& session, SetPrimAttributesCommand& command)
 {
-    const std::string prim_path =
-        command.request ? command.request->prim_path() : std::string();
+    const std::string prim_path = command.request ? command.request->prim_path() : std::string();
 
     if (!session.stage || !command.request)
     {
         // Pre-authoring failure: attempt an all-failed NOT_AUTHORABLE ack.
-        SendSetPrimAttributesAck(
-            session, command.origin, command.request_id, prim_path, session.server_seq.load(),
-            command.request ? AllFailed(*command.request, idtxcore::ATTRIBUTE_FAILURE_NOT_AUTHORABLE)
-                            : std::vector<idtxcore::AttributeError>{});
+        SendSetPrimAttributesAck(session, command.origin, command.request_id, prim_path, session.server_seq.load(),
+                                 command.request
+                                     ? AllFailed(*command.request, idtxcore::ATTRIBUTE_FAILURE_NOT_AUTHORABLE)
+                                     : std::vector<idtxcore::AttributeError>{});
         return;
     }
 
     const idtxcore::SetPrimAttributesRequest& req = *command.request;
 
     AttributeDispatcher::AuthoringResult result;
+    idtxcore::SetPrimAttributesRequest permitted = req;
+    std::vector<idtxcore::AttributeError> policy_failures;
+    if (session.collaboration)
+    {
+        permitted.clear_attributes();
+        for (const auto& attribute: req.attributes())
+        {
+            if (!session.collaboration->PropertyAllowed(attribute.name()) || attribute.type_name() == "asset" ||
+                !BoundedNumbers(attribute))
+            {
+                idtxcore::AttributeError failure;
+                failure.set_name(attribute.name());
+                failure.set_reason(idtxcore::ATTRIBUTE_FAILURE_CONTENT_POLICY);
+                failure.set_detail("Attribute is outside the session data profile");
+                policy_failures.push_back(std::move(failure));
+            }
+            else
+                *permitted.add_attributes() = attribute;
+        }
+    }
     try
     {
         // setting_attributes makes the StageNoticeListener skip the resync the
         // attribute authoring fires; the authored subset is broadcast below.
         AuthoringContext ctx;
-        ctx.session            = &session;
-        ctx.origin             = command.origin;
+        ctx.session = &session;
+        ctx.origin = command.origin;
         ctx.setting_attributes = true;
         const AuthoringScope scope(ctx);
-        result = AttributeDispatcher::Author(
-            session.stage, req, BuildAssetContext(session, m_locator_.GetRoot()));
+        result =
+            AttributeDispatcher::Author(session.stage, permitted, BuildAssetContext(session, m_locator_.GetRoot()));
     }
     catch (const std::exception& e)
     {
         IDTX_LOG(IDTX_ERROR, "SetPrimAttributes threw in session {}: {}", session.id, e.what());
-        SendSetPrimAttributesAck(session, command.origin, command.request_id, prim_path,
-                                 session.server_seq.load(),
+        SendSetPrimAttributesAck(session, command.origin, command.request_id, prim_path, session.server_seq.load(),
                                  AllFailed(req, idtxcore::ATTRIBUTE_FAILURE_NOT_AUTHORABLE));
         return;
     }
 
+    auto failures = FailuresOf(result);
+    failures.insert(failures.end(), policy_failures.begin(), policy_failures.end());
     if (!result.authored_any)
     {
         // Nothing changed (prim-level failure, every per-attribute failed, or an
         // empty no-op): no seq bump, no broadcast. Ack at the unchanged seq,
         // mirroring SetActiveStatus::AlreadyInState.
-        SendSetPrimAttributesAck(session, command.origin, command.request_id, prim_path,
-                                 session.server_seq.load(), FailuresOf(result));
+        SendSetPrimAttributesAck(session, command.origin, command.request_id, prim_path, session.server_seq.load(),
+                                 failures);
         return;
     }
 
@@ -1634,8 +1935,7 @@ void SessionManager::HandleCommand(Session& session, SetPrimAttributesCommand& c
     const std::uint64_t seq = session.server_seq.fetch_add(1) + 1;
 
     // D1: echo the AUTHORED subset to ALL clients (incl. origin), seq-stamped.
-    const std::string payload =
-        SerializeSetPrimAttributesBroadcast(session, req.prim_path(), result.attributes, seq);
+    const std::string payload = SerializeSetPrimAttributesBroadcast(session, req.prim_path(), result.attributes, seq);
     if (payload.empty())
     {
         // Post-commit serialization failure: the layer already changed, but the
@@ -1644,22 +1944,32 @@ void SessionManager::HandleCommand(Session& session, SetPrimAttributesCommand& c
         // rebuilding from authoritative state (which now includes these writes).
         IDTX_LOG(IDTX_ERROR,
                  "Session {}: failed to serialize attribute broadcast for '{}' after authoring; "
-                 "clients must resnapshot.", session.id, req.prim_path());
+                 "clients must resnapshot.",
+                 session.id, req.prim_path());
         return;
     }
     BroadcastToAll(session, payload, seq);
 
     // Ack the initiator with ONLY the failures (empty => full success).
-    SendSetPrimAttributesAck(session, command.origin, command.request_id, req.prim_path(),
-                             seq, FailuresOf(result));
+    SendSetPrimAttributesAck(session, command.origin, command.request_id, req.prim_path(), seq, failures);
 
-    IDTX_LOG(IDTX_INFO, "Session {}: authored attributes on '{}' (seq {}).",
-             session.id, req.prim_path(), seq);
+    IDTX_LOG(IDTX_INFO, "Session {}: authored attributes on '{}' (seq {}).", session.id, req.prim_path(), seq);
 }
 
 void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
 {
     if (!session.stage) return;
+    if (session.collaboration)
+    {
+        std::lock_guard lock(session.persistence_mutex);
+        if (session.content_revision.empty())
+        {
+            std::shared_lock clients_lock(session.clients_mutex);
+            const auto connection = session.clients.find(command.connection);
+            if (connection != session.clients.end()) connection->second->close("source_revision_unavailable");
+            return;
+        }
+    }
 
     const std::uint64_t seq = session.server_seq.load();
 
@@ -1680,21 +1990,17 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
         // a one-prim active-flag toggle for the late joiner too, with no
         // subtree snapshot needed.
         std::set<pxr::SdfPath> prim_paths;
-        session_layer->Traverse(
-            pxr::SdfPath::AbsoluteRootPath(),
-            [&prim_paths](const pxr::SdfPath& p)
-            {
-                if (p.IsPrimPath())          prim_paths.insert(p);
-                else if (p.IsPropertyPath()) prim_paths.insert(p.GetPrimPath());
-            });
+        session_layer->Traverse(pxr::SdfPath::AbsoluteRootPath(), [&prim_paths](const pxr::SdfPath& p) {
+            if (p.IsPrimPath())
+                prim_paths.insert(p);
+            else if (p.IsPropertyPath())
+                prim_paths.insert(p.GetPrimPath());
+        });
 
         // A prim the file no longer defines has no place in the snapshot: the
         // client's copy of the file does not have it either. A reload drops
         // such specs already; this covers a sidecar resumed from disk.
-        std::erase_if(prim_paths, [&session](const pxr::SdfPath& p)
-                      {
-                          return IsRemovedFromStage(session.stage, p);
-                      });
+        std::erase_if(prim_paths, [&session](const pxr::SdfPath& p) { return IsRemovedFromStage(session.stage, p); });
 
         // Late joiners must re-create prims authored into the session layer
         // (they are absent from the on-disk root file a joiner fetches via
@@ -1705,22 +2011,20 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
         // parent exists before it is created. Collect soft-deleted paths as we
         // go; their active frames come last.
         std::vector<std::pair<std::size_t, std::string>> create_frames;
-        std::vector<std::string> deleted_paths;
-        for (const auto& p : prim_paths)
+        std::vector<std::pair<std::string, bool>> active_paths;
+        for (const auto& p: prim_paths)
         {
             const pxr::SdfPrimSpecHandle spec = session_layer->GetPrimAtPath(p);
             if (!spec) continue;
 
-            if (spec->HasActive() && !spec->GetActive())
-                deleted_paths.push_back(p.GetString());
+            if (spec->HasActive()) active_paths.emplace_back(p.GetString(), spec->GetActive());
 
             if (spec->GetSpecifier() != pxr::SdfSpecifierDef) continue;
 
-            idtxcore::PrimType type =
-                PrimDispatcher::TypeFromName(spec->GetTypeName().GetString());
+            idtxcore::PrimType type = PrimDispatcher::TypeFromName(spec->GetTypeName().GetString());
 
             CreatedPrim created;
-            created.name      = p.GetName();
+            created.name = p.GetName();
             created.prim_path = p.GetString();
 
             if (type != idtxcore::PRIM_TYPE_UNSPECIFIED)
@@ -1737,53 +2041,62 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
                 // default; read that bucket first and fall back to the others.
                 // Iterating an SdfListProxy is a read — never assign through it
                 // (SdfListProxy::operator= would edit the layer).
-                const auto first = [](const auto& list_proxy, auto& out) -> bool
-                {
-                    for (const auto& item : list_proxy.GetPrependedItems()) { out = item; return true; }
-                    for (const auto& item : list_proxy.GetAppendedItems())  { out = item; return true; }
-                    for (const auto& item : list_proxy.GetExplicitItems())  { out = item; return true; }
+                const auto first = [](const auto& list_proxy, auto& out) -> bool {
+                    for (const auto& item: list_proxy.GetPrependedItems())
+                    {
+                        out = item;
+                        return true;
+                    }
+                    for (const auto& item: list_proxy.GetAppendedItems())
+                    {
+                        out = item;
+                        return true;
+                    }
+                    for (const auto& item: list_proxy.GetExplicitItems())
+                    {
+                        out = item;
+                        return true;
+                    }
                     return false;
                 };
 
                 pxr::SdfReference ref0;
-                pxr::SdfPayload   pay0;
+                pxr::SdfPayload pay0;
                 const bool has_ref = first(spec->GetReferenceList(), ref0);
                 const bool has_pay = !has_ref && first(spec->GetPayloadList(), pay0);
                 if (!has_ref && !has_pay) continue; // nothing to replay
 
-                type            = idtxcore::PRIM_TYPE_REF;
+                type = idtxcore::PRIM_TYPE_REF;
                 created.has_ref = true;
 
-                std::string  authored_asset;
+                std::string authored_asset;
                 pxr::SdfPath ref_prim;
                 if (has_ref)
                 {
                     created.ref_type = idtxcore::PRIM_REF_REFERENCE;
-                    authored_asset   = ref0.GetAssetPath();
-                    ref_prim         = ref0.GetPrimPath();
+                    authored_asset = ref0.GetAssetPath();
+                    ref_prim = ref0.GetPrimPath();
                 }
                 else
                 {
                     created.ref_type = idtxcore::PRIM_REF_PAYLOAD;
-                    authored_asset   = pay0.GetAssetPath();
-                    ref_prim         = pay0.GetPrimPath();
+                    authored_asset = pay0.GetAssetPath();
+                    ref_prim = pay0.GetPrimPath();
                 }
 
                 const std::string broadcast_asset = ReferencePathResolver::AuthoredToBroadcast(
-                    authored_asset,
-                    std::filesystem::path(session.stage->GetRootLayer()->GetRealPath()).parent_path());
-                created.reference_path =
-                    ReferencePathResolver::JoinAssetAndPrim(broadcast_asset, ref_prim);
+                    authored_asset, std::filesystem::path(session.stage->GetRootLayer()->GetRealPath()).parent_path());
+                created.reference_path = ReferencePathResolver::JoinAssetAndPrim(broadcast_asset, ref_prim);
             }
 
             create_frames.emplace_back(
                 p.GetPathElementCount(),
-                SerializeCreatePrimBroadcast(
-                    session, p.GetParentPath().GetString(), type, created, seq));
+                SerializeCreatePrimBroadcast(session, p.GetParentPath().GetString(), type, created, seq));
         }
         std::stable_sort(create_frames.begin(), create_frames.end(),
                          [](const auto& a, const auto& b) { return a.first < b.first; });
-        for (auto& cf : create_frames) frames.push_back(std::move(cf.second));
+        for (auto& cf: create_frames)
+            frames.push_back(std::move(cf.second));
 
         // Transform frames for every session-layer prim that authored xform
         // ops, read straight from the layer (see
@@ -1791,7 +2104,7 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
         // authored ops (e.g. a bare ancestor `over`, or a just-created prim at
         // the origin) emits none; the client already holds its base transform.
         // By now all created prims have been announced.
-        for (const auto& p : prim_paths)
+        for (const auto& p: prim_paths)
         {
             const pxr::SdfPrimSpecHandle spec = session_layer->GetPrimAtPath(p);
             if (!spec) continue;
@@ -1799,11 +2112,10 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
             idtxcore::SeparateTransform sep;
             idtxcore::Matrix4dTransform mat;
             bool use_matrix = false;
-            if (!TransformDispatcher::ReadAuthoredLocalTransform(spec, sep, mat, use_matrix))
-                continue;
+            if (!TransformDispatcher::ReadAuthoredLocalTransform(spec, sep, mat, use_matrix)) continue;
 
-            idtxcore::BaseMessage msg = AssembleXformBroadcast(
-                session, p.GetString(), std::move(sep), std::move(mat), use_matrix);
+            idtxcore::BaseMessage msg =
+                AssembleXformBroadcast(session, p.GetString(), std::move(sep), std::move(mat), use_matrix);
             msg.set_server_seq(seq);
             std::string payload;
             if (msg.SerializeToString(&payload)) frames.push_back(std::move(payload));
@@ -1817,14 +2129,14 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
         // cannot be encoded aborts the whole snapshot: omitting it then sending
         // SnapshotComplete would wrongly claim a complete snapshot (§3.6/§4.1).
         const AttributeAssetContext assets = BuildAssetContext(session, m_locator_.GetRoot());
-        for (const auto& p : prim_paths)
+        for (const auto& p: prim_paths)
         {
             if (attr_snapshot_failed) break;
             const pxr::SdfPrimSpecHandle spec = session_layer->GetPrimAtPath(p);
             if (!spec) continue;
 
             std::vector<idtxcore::PrimAttribute> attrs;
-            for (const pxr::SdfAttributeSpecHandle& attr : spec->GetAttributes())
+            for (const pxr::SdfAttributeSpecHandle& attr: spec->GetAttributes())
             {
                 if (!attr) continue;
                 const std::string name = attr->GetName();
@@ -1836,22 +2148,22 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
                 {
                     IDTX_LOG(IDTX_ERROR,
                              "Session {}: cannot encode authored default '{}' on '{}' for snapshot; "
-                             "aborting snapshot.", session.id, name, p.GetString());
+                             "aborting snapshot.",
+                             session.id, name, p.GetString());
                     attr_snapshot_failed = true;
                     break;
                 }
                 attrs.push_back(std::move(pa));
             }
             if (!attrs.empty())
-                frames.push_back(
-                    SerializeSetPrimAttributesBroadcast(session, p.GetString(), attrs, seq));
+                frames.push_back(SerializeSetPrimAttributesBroadcast(session, p.GetString(), attrs, seq));
         }
 
         // Active frames last: every path now exists on the client (from REST +
         // the create frames above), so authoring active=false prunes each
         // subtree on the client exactly as it is pruned on the server.
-        for (const auto& path : deleted_paths)
-            frames.push_back(SerializeSetPrimActiveBroadcast(session, path, /*active=*/false, seq));
+        for (const auto& [path, active]: active_paths)
+            frames.push_back(SerializeSetPrimActiveBroadcast(session, path, active, seq));
     }
 
     // Counted here: the terminal marker below may fail to serialize.
@@ -1862,7 +2174,15 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
     done.set_session_id(session.id);
     done.set_server_seq(seq);
     done.set_request_id(command.request_id); // 0 after a join
-    done.mutable_snapshot_complete();
+    auto* boundary = done.mutable_snapshot_complete();
+    if (session.collaboration)
+    {
+        done.set_epoch(session.epoch);
+        boundary->set_epoch(session.epoch);
+        std::lock_guard lock(session.persistence_mutex);
+        boundary->set_base_revision(session.content_revision);
+        boundary->set_durable_seq(session.durable_seq.load());
+    }
     std::string done_payload;
     if (done.SerializeToString(&done_payload)) frames.push_back(std::move(done_payload));
 
@@ -1877,13 +2197,14 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
         if (attr_snapshot_failed)
         {
             it->second->close("snapshot_encode_failed");
-            IDTX_LOG(IDTX_WARN,
-                     "Closed a client of session {}: snapshot could not encode an authored default.",
+            IDTX_LOG(IDTX_WARN, "Closed a client of session {}: snapshot could not encode an authored default.",
                      session.id);
             return;
         }
 
-        for (const auto& f : frames) it->second->send_binary(f);
+        if (session.collaboration && !session.collaboration->Authorize(command.connection, "read")) return;
+        for (const auto& f: frames)
+            it->second->send_binary(CorrelatedPayload(session, f, 0, command.request_id, false));
         session.versions.RecordSent(command.connection, seq);
     }
 
@@ -1899,7 +2220,7 @@ void SessionManager::HandleCommand(Session& session, CommitCommand& command)
     // wait for. The result is reported once the reload is done, so a caller
     // that sees success, and a session created afterwards, see the committed
     // content. The commit slot stays taken until then.
-    CommitResult result = CommitOverrides(session);
+    CommitResult result = CommitOverrides(session, command.expected_revision);
     if (result.status != CommitStatus::Ok)
     {
         command.result.set_value(std::move(result));
@@ -1908,25 +2229,43 @@ void SessionManager::HandleCommand(Session& session, CommitCommand& command)
     IDTX_LOG(IDTX_INFO, "Committed session {} to '{}'.", session.id, session.usd_file);
 
     const pxr::SdfLayerRefPtr root_layer = session.stage->GetRootLayer();
-    auto pending  = std::make_shared<CommitCommand>(std::move(command));
+    auto pending = std::make_shared<CommitCommand>(std::move(command));
     auto reported = std::make_shared<CommitResult>(std::move(result));
 
-    const bool posted = PostLayerJob([this, root_layer, label = session.usd_file, pending, reported]
-    {
+    const bool posted = PostLayerJob([this, root_layer, label = session.usd_file, pending, reported] {
         ReloadLayerPausingUsers(root_layer, label);
         pending->result.set_value(std::move(*reported));
     });
     if (!posted)
     {
-        IDTX_LOG(IDTX_WARN,
-                 "Commit of session {}: shutting down, '{}' was written but not reloaded.",
-                 session.id, session.usd_file);
+        IDTX_LOG(IDTX_WARN, "Commit of session {}: shutting down, '{}' was written but not reloaded.", session.id,
+                 session.usd_file);
         pending->result.set_value(std::move(*reported));
     }
 }
 
-void SessionManager::HandleCommand(Session& session, FlushCommand& /*command*/)
+void SessionManager::HandleCommand(Session& session, FlushCommand& command)
 {
+    if (session.persistence_policy == "persistent_workspace" || command.result)
+    {
+        CommitResult result;
+        try
+        {
+            result.status = Checkpoint(session, result.error) ? CommitStatus::Ok : CommitStatus::WriteFailed;
+            result.durable_seq = session.durable_seq.load();
+            std::lock_guard lock(session.persistence_mutex);
+            result.source_revision = session.base_revision;
+        }
+        catch (const std::exception& e)
+        {
+            result.error = e.what();
+        }
+        if (result.status != CommitStatus::Ok) session.dirty.store(true);
+        if (command.result) command.result->set_value(result);
+        // The next interval also records the terminal operation evidence.
+        if (command.result) session.dirty.store(true);
+        return;
+    }
     if (!session.stage) return;
     // Clear the flag before saving so an update applied after this flush is
     // picked up by the next one.
@@ -1937,9 +2276,8 @@ void SessionManager::HandleCommand(Session& session, FlushCommand& /*command*/)
         auto sl = session.stage->GetSessionLayer();
         if (sl && !sl->Save())
         {
-            IDTX_LOG(IDTX_WARN,
-                     "Flush: SdfLayer::Save() reported failure for session {} ('{}').",
-                     session.id, session.sidecar_path.string());
+            IDTX_LOG(IDTX_WARN, "Flush: SdfLayer::Save() reported failure for session {} ('{}').", session.id,
+                     session.sidecar_path.string());
             session.dirty.store(true, std::memory_order_relaxed); // retry next tick
         }
     }
@@ -1959,13 +2297,13 @@ void SessionManager::HandleCommand(Session& session, CorrectionCommand& command)
     SendCorrection(session, command.connection, command.request->prim_path);
 }
 
-CommitResult SessionManager::CommitOverrides(Session& session)
+CommitResult SessionManager::CommitOverrides(Session& session, const std::string& expected_revision)
 {
     CommitResult result;
     if (!session.stage)
     {
         result.status = CommitStatus::UnknownSession;
-        result.error  = "unknown session";
+        result.error = "unknown session";
         return result;
     }
 
@@ -1973,9 +2311,34 @@ CommitResult SessionManager::CommitOverrides(Session& session)
     if (!session_layer || session_layer->IsEmpty())
     {
         result.status = CommitStatus::NothingToCommit;
-        result.error  = "no authored overrides to commit";
+        result.error = "no authored overrides to commit";
         return result;
     }
+
+    if (session.collaboration || session.persistence_policy == "persistent_workspace" || !expected_revision.empty())
+    {
+        std::string base;
+        {
+            std::lock_guard lock(session.persistence_mutex);
+            base = session.base_revision;
+        }
+        try
+        {
+            if ((!expected_revision.empty() && expected_revision != base) ||
+                SessionPersistence::SourceRevision(session.usd_file_absolute) != base)
+            {
+                result.status = CommitStatus::SourceConflict;
+                result.error = "source version differs from the session base revision";
+                return result;
+            }
+        }
+        catch (const std::exception& e)
+        {
+            result.error = e.what();
+            return result;
+        }
+    }
+    if (session.persistence_policy == "persistent_workspace" && !Checkpoint(session, result.error)) return result;
 
     // Best-effort persist of the sidecar so its on-disk state matches what
     // we are about to fold into the original file.
@@ -1988,54 +2351,72 @@ CommitResult SessionManager::CommitOverrides(Session& session)
     }
 
     session.dirty.store(false, std::memory_order_relaxed);
+    try
+    {
+        result.source_revision = SessionPersistence::SourceRevision(session.usd_file_absolute);
+        {
+            std::lock_guard lock(session.persistence_mutex);
+            session.base_revision = result.source_revision;
+        }
+        if (session.persistence_policy == "persistent_workspace")
+        {
+            // If this checkpoint fails, retain the pre-publish checkpoint. Its
+            // old revision forces explicit conflict recovery after restart.
+            std::string checkpoint_error;
+            if (!Checkpoint(session, checkpoint_error))
+            {
+                session.dirty.store(true);
+                IDTX_LOG(IDTX_ERROR, "Source published but checkpoint failed: {}", checkpoint_error);
+            }
+        }
+    }
+    catch (const std::exception& e)
+    {
+        IDTX_LOG(IDTX_ERROR, "Published source revision unavailable: {}", e.what());
+    }
+    result.durable_seq = session.durable_seq.load();
+    session.dirty.store(true); // retain final operation status in the next checkpoint
     result.status = CommitStatus::Ok;
     return result;
 }
 
-bool SessionManager::SendToConnection(const Session& session,
-                                      ConnectionId connection_id,
-                                      const std::string& payload)
+bool SessionManager::SendToConnection(const Session& session, ConnectionId connection_id, const std::string& payload)
 {
     if (connection_id == 0 || payload.empty()) return false;
     std::shared_lock lk(session.clients_mutex);
     auto it = session.clients.find(connection_id);
     if (it == session.clients.end()) return false;
+    if (session.collaboration && !session.collaboration->Authorize(connection_id, "read")) return false;
     it->second->send_binary(payload);
     return true;
 }
 
-void SessionManager::SendAck(Session& session,
-                             ConnectionId connection_id,
-                             std::uint64_t request_id,
-                             bool ok,
+void SessionManager::SendAck(Session& session, ConnectionId connection_id, std::uint64_t request_id, bool ok,
                              const char* error)
 {
     const std::uint64_t seq = session.server_seq.load();
-    if (SendToConnection(session, connection_id,
-                         SerializeAck(session, request_id, seq, ok, error)))
-    {
-        session.versions.RecordSent(connection_id, seq);
-    }
-}
-
-void SessionManager::SendSetPrimAttributesAck(Session& session,
-                                              ConnectionId connection_id,
-                                              std::uint64_t request_id,
-                                              const std::string& prim_path,
-                                              std::uint64_t seq,
-                                              const std::vector<idtxcore::AttributeError>& failed)
-{
     if (SendToConnection(
             session, connection_id,
-            SerializeSetPrimAttributesAck(session, request_id, seq, prim_path, failed)))
+            CorrelatedPayload(session, SerializeAck(session, request_id, seq, ok, error), connection_id, request_id)))
     {
         session.versions.RecordSent(connection_id, seq);
     }
 }
 
-void SessionManager::SendCorrection(Session& session,
-                                    ConnectionId connection_id,
-                                    const std::string& prim_path)
+void SessionManager::SendSetPrimAttributesAck(Session& session, ConnectionId connection_id, std::uint64_t request_id,
+                                              const std::string& prim_path, std::uint64_t seq,
+                                              const std::vector<idtxcore::AttributeError>& failed)
+{
+    if (SendToConnection(session, connection_id,
+                         CorrelatedPayload(session,
+                                           SerializeSetPrimAttributesAck(session, request_id, seq, prim_path, failed),
+                                           connection_id, request_id)))
+    {
+        session.versions.RecordSent(connection_id, seq);
+    }
+}
+
+void SessionManager::SendCorrection(Session& session, ConnectionId connection_id, const std::string& prim_path)
 {
     if (!session.stage || connection_id == 0) return;
 
@@ -2053,8 +2434,7 @@ void SessionManager::SendCorrection(Session& session,
             if (it == session.clients.end()) return;
 
             const std::uint64_t seq = session.server_seq.fetch_add(1) + 1;
-            const std::string payload =
-                SerializeSetPrimActiveBroadcast(session, prim_path, /*active=*/false, seq);
+            const std::string payload = SerializeSetPrimActiveBroadcast(session, prim_path, /*active=*/false, seq);
             it->second->send_binary(payload);
             session.versions.RecordCorrection(connection_id, prim_path, seq);
             return;
@@ -2082,9 +2462,7 @@ void SessionManager::SendCorrection(Session& session,
 // Broadcast
 // ---------------------------------------------------------------------------
 
-void SessionManager::BroadcastResolvedTransform(Session& session,
-                                                const std::string& prim_path,
-                                                ConnectionId origin,
+void SessionManager::BroadcastResolvedTransform(Session& session, const std::string& prim_path, ConnectionId origin,
                                                 std::uint64_t server_seq)
 {
     if (!session.stage) return;
@@ -2099,31 +2477,37 @@ void SessionManager::BroadcastResolvedTransform(Session& session,
     // send_binary only queues the frame on the connection's io thread, so it
     // is cheap to call under the shared lock, and holding the lock keeps a
     // concurrently closing connection registered until the call returns.
+    const auto correlated = CorrelatedPayload(session, payload, origin, CurrentAuthoringContext().request_id);
     std::shared_lock lk(session.clients_mutex);
-    for (const auto& [id, conn] : session.clients)
+    for (const auto& [id, conn]: session.clients)
     {
-        if (id == origin) continue;
-        conn->send_binary(payload);
+        if (id == origin && !session.collaboration) continue;
+        if (session.collaboration && !session.collaboration->Authorize(id, "read")) continue;
+        conn->send_binary(correlated);
         session.versions.RecordSent(id, server_seq);
     }
 }
 
-void SessionManager::BroadcastToAll(Session& session,
-                                    const std::string& payload,
-                                    std::uint64_t server_seq)
+void SessionManager::BroadcastToAll(Session& session, const std::string& payload, std::uint64_t server_seq)
 {
     if (payload.empty()) return;
 
+    const auto& context = CurrentAuthoringContext();
+    const auto correlated = CorrelatedPayload(session, payload, context.origin, context.request_id);
     std::shared_lock lk(session.clients_mutex);
-    for (const auto& [id, conn] : session.clients)
+    for (const auto& [id, conn]: session.clients)
     {
-        conn->send_binary(payload);
+        if (session.collaboration && !session.collaboration->Authorize(id, "read")) continue;
+        conn->send_binary(correlated);
         session.versions.RecordSent(id, server_seq);
     }
 }
 
 SessionManager::CommitStatus SessionManager::SubmitCommitSessionCommand(const std::string& session_id,
-                                                                        std::string& out_error)
+                                                                        std::string& out_error,
+                                                                        const std::string& expected_revision,
+                                                                        std::string* operation_id,
+                                                                        const std::string& idempotency_key)
 {
     // The stage is not checked here: a teardown may be releasing it. The
     // command reports a session without a stage as unknown.
@@ -2134,26 +2518,73 @@ SessionManager::CommitStatus SessionManager::SubmitCommitSessionCommand(const st
         return CommitStatus::UnknownSession;
     }
 
-    // One commit at a time, from here until the reload of its file is done,
-    // so the next one flattens the baseline this one reloaded. Taken on this
-    // (REST) thread, before anything is queued, so no worker ever waits for it.
-    if (!m_commit_slot_.try_acquire_for(kCommitTimeout))
+    if (idempotency_key.size() > 256)
     {
-        out_error = "another commit or upload is still writing";
-        return CommitStatus::Unavailable;
+        out_error = "idempotency key exceeds 256 bytes";
+        return CommitStatus::InvalidRequest;
     }
-
-    CommitCommand command;
-    command.commit_slot = FileWriteSlot(m_commit_slot_);
-    std::future<CommitResult> future = command.result.get_future();
-
-    const auto status = Submit(*session, std::move(command));
-    if (status != SubmitStatus::Accepted)
+    std::shared_future<CommitResult> future;
+    auto find_existing = [&]() -> CommitStatus {
+        for (const auto& existing: session->operations)
+        {
+            const bool matching_key = !idempotency_key.empty() && existing.idempotency_key == idempotency_key;
+            const bool pending = existing.kind == "publish" &&
+                                 existing.result.wait_for(std::chrono::seconds{0}) != std::future_status::ready;
+            if (!matching_key && !pending) continue;
+            if (existing.kind != "publish" || existing.expected_revision != expected_revision ||
+                (pending && !matching_key && !idempotency_key.empty()))
+            {
+                out_error =
+                    matching_key ? "idempotency key reused for a different operation" : "publish already pending";
+                return matching_key ? CommitStatus::InvalidRequest : CommitStatus::Unavailable;
+            }
+            future = existing.result;
+            if (operation_id) *operation_id = existing.id;
+            break;
+        }
+        return CommitStatus::Ok;
+    };
     {
-        out_error = status == SubmitStatus::QueueFull
-            ? "session command queue is full"
-            : "session is closing";
-        return CommitStatus::Unavailable;
+        std::lock_guard lock(session->persistence_mutex);
+        const auto status = find_existing();
+        if (status != CommitStatus::Ok) return status;
+    }
+    if (!future.valid())
+    {
+        // Acquire outside the receipt lock: completing a checkpoint also takes
+        // that lock, and must never wait on a queued publication's caller.
+        if (!m_commit_slot_.try_acquire_for(kCommitTimeout))
+        {
+            out_error = "another commit or upload is still writing";
+            return CommitStatus::Unavailable;
+        }
+        CommitCommand command;
+        command.commit_slot = FileWriteSlot(m_commit_slot_);
+        command.expected_revision = expected_revision;
+        std::lock_guard lock(session->persistence_mutex);
+        const auto existing_status = find_existing();
+        if (existing_status != CommitStatus::Ok) return existing_status;
+        if (!future.valid())
+        {
+            while (session->operations.size() >= 128 &&
+                   session->operations.front().result.wait_for(std::chrono::seconds{0}) == std::future_status::ready)
+                session->operations.pop_front();
+            if (session->operations.size() >= 128)
+            {
+                out_error = "operation retention capacity reached";
+                return CommitStatus::Unavailable;
+            }
+            future = command.result.get_future().share();
+            const std::string id = idtx::utils::GenerateUuidV4();
+            const auto status = Submit(*session, std::move(command));
+            if (status != SubmitStatus::Accepted)
+            {
+                out_error = "session command queue unavailable";
+                return CommitStatus::Unavailable;
+            }
+            session->operations.push_back({id, "publish", idempotency_key, expected_revision, future});
+            if (operation_id) *operation_id = id;
+        }
     }
 
     if (future.wait_for(kCommitTimeout) != std::future_status::ready)
@@ -2162,8 +2593,8 @@ SessionManager::CommitStatus SessionManager::SubmitCommitSessionCommand(const st
         // waiting. Reporting a failure here would invite a retry of a commit
         // that is going to happen anyway.
         out_error = "commit is still in progress";
-        IDTX_LOG(IDTX_WARN, "Commit of session {} still running after {}s; reported as pending.",
-                 session_id, static_cast<long long>(kCommitTimeout.count()));
+        IDTX_LOG(IDTX_WARN, "Commit of session {} still running after {}s; reported as pending.", session_id,
+                 static_cast<long long>(kCommitTimeout.count()));
         return CommitStatus::Pending;
     }
 
@@ -2192,21 +2623,32 @@ nlohmann::json SessionManager::ToJson(const Session& session)
         std::shared_lock lk(session.clients_mutex);
         client_count = session.clients.size();
     }
-    auto created_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-        session.created_at.time_since_epoch()).count();
+    auto created_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(session.created_at.time_since_epoch()).count();
     // Reuse the DTO's JSON serialization for SessionMode so the field name
     // and string values stay in one place (single_edit / collaborative_edit
     // / ...).
     nlohmann::json mode_j = session.mode;
-    return nlohmann::json{
-        {"session_id",   session.id},
-        {"usd_file",     session.usd_file},
-        {"mode",         mode_j},
-        {"client_count", client_count},
-        {"created_at",   created_ms},
-        {"ws_url",       std::string("/ws?sid=") + session.id},
-        {"protocol",     "protobuf-binary"}
-    };
+    std::lock_guard persistence_lock(session.persistence_mutex);
+    return nlohmann::json{{"session_id", session.id},
+                          {"usd_file", session.usd_file},
+                          {"mode", mode_j},
+                          {"client_count", client_count},
+                          {"created_at", created_ms},
+                          {"ws_url", std::string("/ws?sid=") + session.id},
+                          {"protocol", "protobuf-binary"},
+                          {"persistence_policy", session.persistence_policy},
+                          {"idle_timeout_seconds", session.idle_timeout_seconds},
+                          {"ttl_seconds", session.ttl_seconds},
+                          {"expires_at", session.ttl_seconds > 0 ? created_ms + session.ttl_seconds * 1000 : 0},
+                          {"auto_commit", session.auto_commit},
+                          {"epoch", session.epoch},
+                          {"base_revision", session.base_revision},
+                          {"content_revision", session.content_revision},
+                          {"server_seq", session.server_seq.load()},
+                          {"durable_seq", session.durable_seq.load()},
+                          {"acknowledgement", "applied"},
+                          {"operation_retention_count", 128}};
 }
 
 // ---------------------------------------------------------------------------
@@ -2215,9 +2657,8 @@ nlohmann::json SessionManager::ToJson(const Session& session)
 
 std::size_t SessionManager::ReapIdleSessions()
 {
-    if (m_idle_timeout_ <= std::chrono::seconds{0}) return 0;
-
     const auto now = std::chrono::steady_clock::now();
+    const auto wall_now = std::chrono::system_clock::now();
 
     // Collect the reaped sessions so their teardown (and the drop of the last
     // shared_ptr) happens *after* we release m_mutex_, keeping the map lock
@@ -2225,7 +2666,7 @@ std::size_t SessionManager::ReapIdleSessions()
     std::vector<std::shared_ptr<Session>> reaped;
     {
         std::unique_lock lk(m_mutex_);
-        for (auto it = m_sessions_.begin(); it != m_sessions_.end(); )
+        for (auto it = m_sessions_.begin(); it != m_sessions_.end();)
         {
             const auto& session = it->second;
             bool idle = false;
@@ -2236,16 +2677,16 @@ std::size_t SessionManager::ReapIdleSessions()
                 // emptiness reading below is stable through the erase (no
                 // check-then-act race with a client reconnecting).
                 std::shared_lock clk(session->clients_mutex);
-                idle = session->clients.empty()
-                       && session->empty_since
-                       && (now - *session->empty_since) >= m_idle_timeout_;
+                idle = session->persistence_policy != "persistent_workspace" &&
+                       ((session->ttl_seconds > 0 &&
+                         wall_now - session->created_at >= std::chrono::seconds(session->ttl_seconds)) ||
+                        (session->idle_timeout_seconds > 0 && session->clients.empty() && session->empty_since &&
+                         now - *session->empty_since >= std::chrono::seconds(session->idle_timeout_seconds)));
             }
 
             if (idle)
             {
-                IDTX_LOG(IDTX_INFO,
-                         "Reaping idle session {} (no clients for >= {}s).",
-                         it->first,
+                IDTX_LOG(IDTX_INFO, "Reaping idle session {} (no clients for >= {}s).", it->first,
                          static_cast<long long>(m_idle_timeout_.count()));
                 reaped.push_back(session);
                 m_closing_.push_back(session);
@@ -2258,7 +2699,7 @@ std::size_t SessionManager::ReapIdleSessions()
         }
     }
 
-    for (const auto& session : reaped)
+    for (const auto& session: reaped)
     {
         TeardownSession(session);
     }
@@ -2269,7 +2710,7 @@ std::size_t SessionManager::SubmitFlushDirtySessionsCommand()
 {
     const auto sessions = List();
     std::size_t submitted = 0;
-    for (const auto& session : sessions)
+    for (const auto& session: sessions)
     {
         // Only queue work when there is something to save. The consumer
         // re-checks and clears the flag.
@@ -2283,8 +2724,7 @@ void SessionManager::ReaperRun()
 {
     // Sweep often enough that shutdown is prompt and the effective deletion
     // delay stays close to the configured timeout, but never busy-loop.
-    const auto interval =
-        std::min<std::chrono::seconds>(m_idle_timeout_, std::chrono::seconds{30});
+    const auto interval = std::min<std::chrono::seconds>(m_idle_timeout_, std::chrono::seconds{30});
     const auto sweep = std::max<std::chrono::seconds>(interval, std::chrono::seconds{1});
 
     std::unique_lock<std::mutex> lk(m_reaper_mutex_);

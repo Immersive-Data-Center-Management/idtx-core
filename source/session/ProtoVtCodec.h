@@ -68,7 +68,7 @@ class ProtoVtCodec
 {
     IDTX_LOG_CATEGORY("ProtoVtCodec")
 
-public:
+  public:
     /**
      * @brief Decode @p in into @p out as a value of @p effective_type.
      *
@@ -78,8 +78,7 @@ public:
      * @param out Receives the decoded VtValue (scalar T or VtArray<T>) on Ok.
      * @return Ok, UnsupportedType (no handler for this type), or InvalidValue.
      */
-    static DecodeStatus DecodeValue(const pxr::SdfValueTypeName& effective_type,
-                                    const idtxcore::AttributeValue& in,
+    static DecodeStatus DecodeValue(const pxr::SdfValueTypeName& effective_type, const idtxcore::AttributeValue& in,
                                     pxr::VtValue& out);
 
     /**
@@ -94,8 +93,7 @@ public:
      *         requires, or the type is unsupported. A handler accepted on
      *         decode always has a matching encoder.
      */
-    static bool EncodeValue(const pxr::SdfValueTypeName& effective_type,
-                            const pxr::VtValue& in,
+    static bool EncodeValue(const pxr::SdfValueTypeName& effective_type, const pxr::VtValue& in,
                             idtxcore::AttributeValue& out);
 };
 

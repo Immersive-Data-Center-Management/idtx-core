@@ -45,15 +45,15 @@ namespace session
  */
 struct AttributeAssetContext
 {
-    std::filesystem::path root_layer_dir;  ///< Directory of the stage's root layer.
-    std::filesystem::path uploads_root;    ///< Server uploads root ("root download folder").
+    std::filesystem::path root_layer_dir; ///< Directory of the stage's root layer.
+    std::filesystem::path uploads_root;   ///< Server uploads root ("root download folder").
 };
 
 class AttributeDispatcher
 {
     IDTX_LOG_CATEGORY("AttributeDispatcher")
 
-public:
+  public:
     /// 1:1 with proto AttributeFailureReason (authoring subset). Transport
     /// reasons (QueueFull, SessionClosing, RequestTooLarge) are produced by the
     /// routing/admission layer, not here.
@@ -72,24 +72,24 @@ public:
         NotAuthorable,
     };
 
-    static const char*                      FailureReasonToString(FailureReason) noexcept;
+    static const char* FailureReasonToString(FailureReason) noexcept;
     static idtxcore::AttributeFailureReason ToProto(FailureReason) noexcept;
 
     struct AttributeResult
     {
-        std::string             name;
-        bool                    ok = false;
-        FailureReason           reason = FailureReason::None;
-        std::string             detail; ///< Optional human-readable failure context.
-        pxr::SdfValueTypeName   type;   ///< Effective USD type (role + array-ness).
-        pxr::VtValue            value;  ///< Decoded, normalized value to author.
-        idtxcore::PrimAttribute wire;   ///< Role-preserving broadcast value, pre-encoded.
+        std::string name;
+        bool ok = false;
+        FailureReason reason = FailureReason::None;
+        std::string detail;           ///< Optional human-readable failure context.
+        pxr::SdfValueTypeName type;   ///< Effective USD type (role + array-ness).
+        pxr::VtValue value;           ///< Decoded, normalized value to author.
+        idtxcore::PrimAttribute wire; ///< Role-preserving broadcast value, pre-encoded.
     };
 
     struct AuthoringResult
     {
-        bool                         authored_any = false; ///< The session layer was mutated.
-        std::vector<AttributeResult> attributes;           ///< One per request entry, in order.
+        bool authored_any = false;               ///< The session layer was mutated.
+        std::vector<AttributeResult> attributes; ///< One per request entry, in order.
     };
 
     /**
@@ -105,8 +105,7 @@ public:
      * @return One result per requested attribute (request order); authored_any
      *         tells the caller whether to bump server_seq / broadcast at all.
      */
-    static AuthoringResult Author(const pxr::UsdStageRefPtr& stage,
-                                  const idtxcore::SetPrimAttributesRequest& req,
+    static AuthoringResult Author(const pxr::UsdStageRefPtr& stage, const idtxcore::SetPrimAttributesRequest& req,
                                   const AttributeAssetContext& assets);
 
     /**
@@ -120,8 +119,7 @@ public:
      *         conversion fails. The caller (snapshot) pre-checks HasDefaultValue
      *         and treats a false here (present default) as a hard failure.
      */
-    static bool ReadAuthoredAttribute(const pxr::SdfAttributeSpecHandle& attr,
-                                      const AttributeAssetContext& assets,
+    static bool ReadAuthoredAttribute(const pxr::SdfAttributeSpecHandle& attr, const AttributeAssetContext& assets,
                                       idtxcore::PrimAttribute& out);
 };
 

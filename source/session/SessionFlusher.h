@@ -8,8 +8,11 @@
  * the authoring path with disk I/O; instead this worker wakes on a fixed
  * interval and calls SessionManager::SubmitFlushDirtySessionsCommand(), which queues a
  * flush command for every session flagged dirty. Each session's consumer then
- * saves its sidecar in order with its other commands. The worst-case data-loss
- * window on a crash is therefore about one flush interval.
+ * saves its state in order with its other commands. Persistent workspaces use
+ * an atomic metadata-and-layer checkpoint and advance durable_seq only after
+ * the durability barrier. Acks report applied state; disk failure or queue
+ * pressure can extend the interval, so callers require checkpoint completion
+ * before reporting a durable save.
  *
  * Owns a single background thread with the same start/stop handshake as
  * ThumbnailWorker. Construct after the SessionManager and let it be destroyed
@@ -37,7 +40,7 @@ class SessionFlusher
 {
     IDTX_LOG_CATEGORY("SessionFlusher")
 
-public:
+  public:
     /**
      * @brief Start a flusher that drives @p manager on @p interval.
      * @param manager  Session manager to flush. Must outlive the flusher.
@@ -47,18 +50,18 @@ public:
                             std::chrono::milliseconds interval = std::chrono::milliseconds{2000});
     ~SessionFlusher();
 
-    SessionFlusher(const SessionFlusher&)            = delete;
+    SessionFlusher(const SessionFlusher&) = delete;
     SessionFlusher& operator=(const SessionFlusher&) = delete;
 
-private:
+  private:
     void Run();
 
     std::shared_ptr<SessionManager> m_manager_;
-    std::chrono::milliseconds       m_interval_;
-    std::atomic<bool>               m_stop_{false};
-    std::mutex                      m_mutex_;
-    std::condition_variable         m_cv_;
-    std::thread                     m_thread_;
+    std::chrono::milliseconds m_interval_;
+    std::atomic<bool> m_stop_{false};
+    std::mutex m_mutex_;
+    std::condition_variable m_cv_;
+    std::thread m_thread_;
 };
 
 } // namespace session

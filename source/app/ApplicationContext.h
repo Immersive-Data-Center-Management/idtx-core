@@ -50,15 +50,15 @@
  */
 struct ApplicationContext
 {
-    std::shared_ptr<idtx::utils::UsdFileLocator>       usdFileLocator;
+    std::shared_ptr<idtx::utils::UsdFileLocator> usdFileLocator;
     std::shared_ptr<idtx::thumbnails::ThumbnailWorker> thumbnailWorker;
-    std::shared_ptr<HealthController>                  healthController;
-    std::shared_ptr<AuthController>                    authController;
-    std::shared_ptr<FileServingController>             fileServingController;
-    std::shared_ptr<idtx::session::SessionManager>     sessionManager;
-    std::shared_ptr<idtx::session::SessionFlusher>     sessionFlusher;
-    std::shared_ptr<SessionController>                 sessionController;
-    std::shared_ptr<WebSocketController>               webSocketController;
+    std::shared_ptr<HealthController> healthController;
+    std::shared_ptr<AuthController> authController;
+    std::shared_ptr<FileServingController> fileServingController;
+    std::shared_ptr<idtx::session::SessionManager> sessionManager;
+    std::shared_ptr<idtx::session::SessionFlusher> sessionFlusher;
+    std::shared_ptr<SessionController> sessionController;
+    std::shared_ptr<WebSocketController> webSocketController;
 
     /**
      * @brief Build a fully-initialised @c ApplicationContext.
@@ -93,13 +93,10 @@ struct ApplicationContext
         // file-serving and session creation.
         //
         // The uploads root is configurable via IDTX_UPLOADS_ROOT.
-        const std::string uploads_root =
-            EnvironmentUtils::get_env("IDTX_UPLOADS_ROOT").value_or("./uploads");
+        const std::string uploads_root = EnvironmentUtils::get_env("IDTX_UPLOADS_ROOT").value_or("./uploads");
         // The session root folder is configurable via IDTX_SESSIONS_ROOT
-        const std::string session_root =
-            EnvironmentUtils::get_env("IDTX_SESSIONS_ROOT").value_or("./sessions");
-        ctx.usdFileLocator        =
-            std::make_shared<idtx::utils::UsdFileLocator>(uploads_root, session_root);
+        const std::string session_root = EnvironmentUtils::get_env("IDTX_SESSIONS_ROOT").value_or("./sessions");
+        ctx.usdFileLocator = std::make_shared<idtx::utils::UsdFileLocator>(uploads_root, session_root);
 
         // Fail fast: make sure the uploads root exists and is writable by this
         // process *now*, at startup, rather than surfacing an opaque
@@ -109,13 +106,12 @@ struct ApplicationContext
             const auto root_status = ctx.usdFileLocator->EnsureRootExists(root_ec);
             if (root_status != idtx::utils::UsdFileLocator::Status::Ok)
             {
-                throw std::runtime_error(
-                    "Uploads root '" + uploads_root + "' is not usable ("
-                    + idtx::utils::UsdFileLocator::StatusToString(root_status)
-                    + (root_ec ? ": " + root_ec.message() : std::string{})
-                    + "). Set IDTX_UPLOADS_ROOT and ensure the directory is "
-                      "writable by the server process (check volume ownership / "
-                      "securityContext.fsGroup in Kubernetes).");
+                throw std::runtime_error("Uploads root '" + uploads_root + "' is not usable (" +
+                                         idtx::utils::UsdFileLocator::StatusToString(root_status) +
+                                         (root_ec ? ": " + root_ec.message() : std::string{}) +
+                                         "). Set IDTX_UPLOADS_ROOT and ensure the directory is "
+                                         "writable by the server process (check volume ownership / "
+                                         "securityContext.fsGroup in Kubernetes).");
             }
         }
 
@@ -125,51 +121,49 @@ struct ApplicationContext
         // the stage (it internally falls back to the placeholder on any render
         // failure). Otherwise, or when IDTX_THUMBNAIL_RENDER=placeholder, the
         // metadata-only placeholder generator is used.
-        const auto thumb_enabled =
-            EnvironmentUtils::get_env("IDTX_THUMBNAIL_ENABLED").value_or("true");
+        const auto thumb_enabled = EnvironmentUtils::get_env("IDTX_THUMBNAIL_ENABLED").value_or("true");
         if (thumb_enabled != "false" && thumb_enabled != "0")
         {
             std::uint32_t size = 256;
             if (auto s = EnvironmentUtils::get_env("IDTX_THUMBNAIL_SIZE"))
             {
-                try { size = static_cast<std::uint32_t>(std::stoul(*s)); }
-                catch (...) { /* keep default */ }
+                try
+                {
+                    size = static_cast<std::uint32_t>(std::stoul(*s));
+                }
+                catch (...)
+                { /* keep default */
+                }
             }
 
             std::shared_ptr<idtx::thumbnails::ThumbnailGenerator> generator;
 #if defined(IDTX_ENABLE_IMAGING)
-            const auto render_mode =
-                EnvironmentUtils::get_env("IDTX_THUMBNAIL_RENDER").value_or("real");
+            const auto render_mode = EnvironmentUtils::get_env("IDTX_THUMBNAIL_RENDER").value_or("real");
             if (render_mode == "placeholder")
             {
-                generator =
-                    std::make_shared<idtx::thumbnails::PlaceholderThumbnailGenerator>(size);
+                generator = std::make_shared<idtx::thumbnails::PlaceholderThumbnailGenerator>(size);
             }
             else
             {
-                generator =
-                    std::make_shared<idtx::thumbnails::UsdImagingThumbnailGenerator>(size);
+                generator = std::make_shared<idtx::thumbnails::UsdImagingThumbnailGenerator>(size);
             }
 #else
-            generator =
-                std::make_shared<idtx::thumbnails::PlaceholderThumbnailGenerator>(size);
+            generator = std::make_shared<idtx::thumbnails::PlaceholderThumbnailGenerator>(size);
 #endif
-            ctx.thumbnailWorker =
-                std::make_shared<idtx::thumbnails::ThumbnailWorker>(generator);
+            ctx.thumbnailWorker = std::make_shared<idtx::thumbnails::ThumbnailWorker>(generator);
         }
 
-        ctx.healthController      = std::make_shared<HealthController>();
+        ctx.healthController = std::make_shared<HealthController>();
 
         // OAuth2 client configuration for the authentication endpoint. The
         // token URL and client id are required; client secret and scope are
         // optional and only sent to the IdP when configured.
-        const auto tokenUrl     = EnvironmentUtils::get_env("OAUTH_TOKEN_URL").value_or("");
-        const auto clientId     = EnvironmentUtils::get_env("OAUTH_CLIENT_ID").value_or("");
+        const auto tokenUrl = EnvironmentUtils::get_env("OAUTH_TOKEN_URL").value_or("");
+        const auto clientId = EnvironmentUtils::get_env("OAUTH_CLIENT_ID").value_or("");
         const auto clientSecret = EnvironmentUtils::get_env("OAUTH_CLIENT_SECRET").value_or("");
-        const auto scope        = EnvironmentUtils::get_env("OAUTH_SCOPE").value_or("");
+        const auto scope = EnvironmentUtils::get_env("OAUTH_SCOPE").value_or("");
 
-        ctx.authController        = std::make_shared<AuthController>(
-                                        tokenUrl, clientId, clientSecret, scope);
+        ctx.authController = std::make_shared<AuthController>(tokenUrl, clientId, clientSecret, scope);
 
         // SessionManager takes the locator by value (each manager keeps its
         // own configured root); we pass a copy of the shared instance.
@@ -182,38 +176,30 @@ struct ApplicationContext
         // clients for IDTX_SESSION_IDLE_TIMEOUT_SECONDS (default 300s). Set the
         // variable to 0 to disable the reaper and keep sessions until an
         // explicit DELETE.
-        const auto idle_secs =
-            EnvironmentUtils::get_env_u64("IDTX_SESSION_IDLE_TIMEOUT_SECONDS", 300);
-        const std::uint64_t default_workers =
-            std::clamp<std::uint64_t>(std::thread::hardware_concurrency(), 1, 4);
+        const auto idle_secs = EnvironmentUtils::get_env_u64("IDTX_SESSION_IDLE_TIMEOUT_SECONDS", 300);
+        const std::uint64_t default_workers = std::clamp<std::uint64_t>(std::thread::hardware_concurrency(), 1, 4);
 
         // Session commands are processed by a worker pool shared by all
         // sessions; each session still runs its commands one at a time. The
         // pool size is configurable via IDTX_SESSION_WORKERS.
-        const auto session_workers = std::max<std::uint64_t>(
-            EnvironmentUtils::get_env_u64("IDTX_SESSION_WORKERS", default_workers), 1);
-        ctx.sessionManager        = std::make_shared<idtx::session::SessionManager>(
-                                        *ctx.usdFileLocator,
-                                        std::chrono::seconds{idle_secs},
-                                        static_cast<std::size_t>(session_workers));
+        const auto session_workers =
+            std::max<std::uint64_t>(EnvironmentUtils::get_env_u64("IDTX_SESSION_WORKERS", default_workers), 1);
+        ctx.sessionManager = std::make_shared<idtx::session::SessionManager>(
+            *ctx.usdFileLocator, std::chrono::seconds{idle_secs}, static_cast<std::size_t>(session_workers));
 
         // Background worker that persists dirty session layers to their
         // sidecar files on a fixed interval (default 2 s). Configurable via
         // IDTX_SESSION_FLUSH_INTERVAL_MS. Declared after the manager so it is
         // torn down (and does its final flush) before the manager is destroyed.
-        const auto flush_ms =
-            EnvironmentUtils::get_env_u64("IDTX_SESSION_FLUSH_INTERVAL_MS", 2000);
-        ctx.sessionFlusher        = std::make_shared<idtx::session::SessionFlusher>(
-                                        ctx.sessionManager,
-                                        std::chrono::milliseconds{flush_ms});
+        const auto flush_ms = EnvironmentUtils::get_env_u64("IDTX_SESSION_FLUSH_INTERVAL_MS", 2000);
+        ctx.sessionFlusher =
+            std::make_shared<idtx::session::SessionFlusher>(ctx.sessionManager, std::chrono::milliseconds{flush_ms});
 
-        ctx.fileServingController = std::make_shared<FileServingController>(
-                                        ctx.usdFileLocator,
-                                        ctx.thumbnailWorker,
-                                        ctx.sessionManager);
+        ctx.fileServingController =
+            std::make_shared<FileServingController>(ctx.usdFileLocator, ctx.thumbnailWorker, ctx.sessionManager);
 
-        ctx.sessionController     = std::make_shared<SessionController>(ctx.sessionManager);
-        ctx.webSocketController   = std::make_shared<WebSocketController>(ctx.sessionManager);
+        ctx.sessionController = std::make_shared<SessionController>(ctx.sessionManager);
+        ctx.webSocketController = std::make_shared<WebSocketController>(ctx.sessionManager);
 
         return ctx;
     }
