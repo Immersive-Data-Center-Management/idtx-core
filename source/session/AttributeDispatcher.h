@@ -9,7 +9,7 @@
  * (de)serialisation is delegated to ProtoVtCodec so decode/encode stay
  * symmetric and pinned by one round-trip test.
  *
- * Scope (plan §0): default-value authoring on active, defined, composed prims.
+ * Scope: default-value authoring on active, defined, composed prims.
  * Relationships, connections, metadata, time samples, clears/blocks, schema
  * application and transforms (xformOp:* / xformOpOrder -> TransformUpdate) are
  * out of scope and rejected.
@@ -42,7 +42,7 @@ namespace session
  * A client sends asset paths relative to the shared scene root, not the
  * server-only sidecar. The dispatcher authors a server-absolute path (for
  * files hosted under the uploads root) and broadcasts/reads back a portable
- * root-relative path. See plan §2.5.
+ * root-relative path.
  */
 struct AttributeAssetContext
 {

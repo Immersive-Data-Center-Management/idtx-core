@@ -274,11 +274,11 @@ SessionManager::SubmitStatus ToSubmitStatus(const CommandAdmissionStatus status)
 }
 
 // ---------------------------------------------------------------------------
-// Attribute-batch helpers (plan §§2.5, 3.2, 3.3)
+// Attribute-batch helpers
 // ---------------------------------------------------------------------------
 
-// Admission budgets. These are v1 defaults; exact production limits are a
-// deployment decision (plan §6.4). The command scheduler is bounded by command
+// Admission budgets. These are defaults; exact production limits are a
+// deployment decision. The command scheduler is bounded by command
 // COUNT, not payload bytes, so these guard against a single oversized request.
 constexpr int         kMaxAttributesPerRequest = 1024;
 constexpr std::size_t kMaxRequestBytes         = 8u * 1024 * 1024;  // 8 MiB
@@ -1332,7 +1332,7 @@ SessionManager::SubmitStatus SessionManager::SubmitSetPrimAttributesCommand(
         return SubmitStatus::UnknownSession;
     }
 
-    // Budget check BEFORE copying/queuing (plan §3.2): the scheduler is bounded
+    // Budget check BEFORE copying/queuing: the scheduler is bounded
     // by command count, not payload bytes.
     if (AttributeRequestExceedsBudget(request))
     {
@@ -1653,16 +1653,16 @@ void SessionManager::HandleCommand(Session& session, SetPrimAttributesCommand& c
 
     // One server_seq for the batch. Deliberately NO SessionVersions::RecordChange:
     // this changes attribute defaults, not the transform-conflict domain, so it
-    // must not stale an in-flight transform (plan D10/§3.3).
+    // must not stale an in-flight transform.
     const std::uint64_t seq = session.server_seq.fetch_add(1) + 1;
 
-    // D1: echo the AUTHORED subset to ALL clients (incl. origin), seq-stamped.
+    // Echo the AUTHORED subset to ALL clients (incl. origin), seq-stamped.
     const std::string payload =
         SerializeSetPrimAttributesBroadcast(session, req.prim_path(), result.attributes, seq);
     if (payload.empty())
     {
         // Post-commit serialization failure: the layer already changed, but the
-        // required echo cannot be sent. Per §3.6 a success Ack must not precede
+        // required echo cannot be sent. A success Ack must not precede
         // its echo, so send nothing; the initiator times out and resnapshots,
         // rebuilding from authoritative state (which now includes these writes).
         IDTX_LOG(IDTX_ERROR,
@@ -1833,12 +1833,12 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
         }
 
         // Attribute frames: for every session-layer prim, replay its authored
-        // arbitrary attribute defaults (plan §4.1). Read straight from the Sdf
+        // arbitrary attribute defaults. Read straight from the Sdf
         // specs via the same codec as live authoring. Transform ops are owned by
         // the transform pass above and skipped here; a spec with no authored
         // default (metadata/connection-only) is skipped. A present default that
         // cannot be encoded aborts the whole snapshot: omitting it then sending
-        // SnapshotComplete would wrongly claim a complete snapshot (§3.6/§4.1).
+        // SnapshotComplete would wrongly claim a complete snapshot.
         const AttributeAssetContext assets = BuildAssetContext(session, m_locator_.GetRoot());
         for (const auto& p : prim_paths)
         {
@@ -1896,7 +1896,7 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
 
         // A snapshot that could not encode an authored default must not claim
         // completeness: close the connection instead of sending a partial
-        // snapshot + SnapshotComplete. The client rebuilds on reconnect (§4.1).
+        // snapshot + SnapshotComplete. The client rebuilds on reconnect.
         if (attr_snapshot_failed)
         {
             it->second->close("snapshot_encode_failed");

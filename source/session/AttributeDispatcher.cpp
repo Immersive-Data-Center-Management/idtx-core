@@ -39,10 +39,10 @@ namespace
 {
 
 // --------------------------------------------------------------------------
-// Asset-path anchoring (plan §2.5). Client sends paths relative to the shared
+// Asset-path anchoring. Client sends paths relative to the shared
 // scene root; the server authors a server-absolute path and broadcasts/reads
 // back a portable root-relative path. URI / package / bare search-path forms
-// are rejected in v1 (gated by plan §6.4).
+// are rejected.
 // --------------------------------------------------------------------------
 
 bool IsAssetType(const pxr::SdfValueTypeName& et)
@@ -56,12 +56,12 @@ bool RawAssetToAbsolute(const std::string& raw, const AttributeAssetContext& ass
     if (raw.empty()) { out.clear(); return true; }
     if (raw.find("://") != std::string::npos)
     {
-        detail = "URI assets are unsupported in v1";
+        detail = "URI assets are unsupported";
         return false;
     }
     if (raw.find('[') != std::string::npos)
     {
-        detail = "package-relative assets are unsupported in v1";
+        detail = "package-relative assets are unsupported";
         return false;
     }
     std::filesystem::path p(raw);
@@ -267,7 +267,7 @@ FR ValidateAttribute(const pxr::UsdPrim& prim, const idtxcore::PrimAttribute& a,
 }
 
 // --------------------------------------------------------------------------
-// Authoring transaction (plan §2.3). A change block is not a rollback; we keep
+// Authoring transaction. A change block is not a rollback; we keep
 // an explicit journal and restore each failed entry, preserving committed
 // siblings and removing newly created inert specs if nothing survives.
 // --------------------------------------------------------------------------
@@ -411,7 +411,7 @@ AttributeDispatcher::AuthoringResult AttributeDispatcher::Author(
     for (int i = 0; i < n; ++i) result.attributes[i].name = req.attributes(i).name();
 
     // An empty request is an explicit no-op, decided before prim validation so
-    // an invalid target cannot be implied as authored (plan §1.5).
+    // an invalid target cannot be implied as authored.
     if (n == 0) return result;
 
     // Prim-level validation (once).

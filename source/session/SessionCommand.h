@@ -204,7 +204,7 @@ struct SetPrimActiveCommand
  * authored subset to every client (including @c origin) under one server_seq,
  * and sends @c origin a SetPrimAttributesAck listing only the failures. Unlike
  * transforms there is no base_seq/staleness check: convergence comes from the
- * seq-stamped echo (plan D1/D2). The request is owned via a unique_ptr so the
+ * seq-stamped echo. The request is owned via a unique_ptr so the
  * command stays nothrow-movable as the mailbox requires.
  */
 struct SetPrimAttributesCommand

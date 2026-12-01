@@ -278,7 +278,7 @@ void WebSocketController::OnMessage(crow::websocket::connection& conn,
             // accepted, the consumer validates each attribute, authors the valid
             // subset, broadcasts it to every client (including this one) and
             // sends this client a SetPrimAttributesAck listing only failures.
-            // Per plan D5 the ONLY response type is the Ack: a transport
+            // The ONLY response type is the Ack: a transport
             // rejection is that same message with every attribute failed.
             const std::uint64_t request_id = msg.request_id();
             const idtxcore::SetPrimAttributesRequest& req = msg.set_prim_attributes();

@@ -19,7 +19,7 @@
  * are GfMatrix4d), so the OWNING SdfValueTypeName — not the VtValue's held C++
  * type — must drive encoding; the caller supplies it and preserves the role.
  *
- * Numeric policy (v1, documented per plan §6.4):
+ * Numeric policy:
  *   - double components are narrowed to the target scalar (double/float/half).
  *   - A FINITE input that overflows the target float/half range is rejected
  *     (InvalidValue); it never silently becomes +/-inf.

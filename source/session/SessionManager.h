@@ -343,7 +343,7 @@ public:
      * under one server_seq and sends @p origin a SetPrimAttributesAck listing
      * only the failures. When not accepted, no Ack is sent; the caller reports
      * the failure (the one response type is the Ack with every attribute
-     * failed). There is no base_seq/staleness check (plan D1/D2).
+     * failed). There is no base_seq/staleness check.
      */
     SubmitStatus SubmitSetPrimAttributesCommand(const std::string& session_id,
                                                 const idtxcore::SetPrimAttributesRequest& request,
