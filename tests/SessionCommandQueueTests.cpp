@@ -910,6 +910,30 @@ TEST_CASE("attribute edit of a dimension updates the extent; broadcast and snaps
         CHECK(snapshot.creates.at(cube.prim_name()).size() == doctest::Approx(8.0));
     }
 
+    SUBCASE("size with an extent that is rejected: the extent is still recomputed")
+    {
+        a.SendBinary(idtx::tests::BuildSetPrimAttributesRequest(
+            sid, path,
+            {idtx::tests::MakeDoubleAttr("size", "double", {8.0}),
+             idtx::tests::MakeStringAttr("extent", "string", {"wide"})},
+            24));
+        std::vector<idtxcore::BaseMessage> received;
+        const auto ack = WaitForAttributesAck(a, 24, received);
+        REQUIRE(ack.has_value());
+        REQUIRE(ack->set_prim_attributes_ack().failed_size() == 1);
+        CHECK(ack->set_prim_attributes_ack().failed(0).name() == "extent");
+        std::optional<idtxcore::SetPrimAttributesBroadcast> live;
+        for (const auto& m : received)
+            if (m.message_case() == idtxcore::BaseMessage::kSetPrimAttributesBroadcast)
+                live = m.set_prim_attributes_broadcast();
+        REQUIRE(live.has_value());
+        const std::vector<idtxcore::PrimAttribute> live_attrs(live->attributes().begin(),
+                                                              live->attributes().end());
+        const auto* extent = FindAttribute(live_attrs, "extent");
+        REQUIRE(extent != nullptr);
+        CHECK(extent->value().doubles(5) == doctest::Approx(4.0));
+    }
+
     SUBCASE("size with an explicit extent: the extent is kept")
     {
         a.SendBinary(idtx::tests::BuildSetPrimAttributesRequest(

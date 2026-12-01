@@ -316,7 +316,7 @@ AttributeAssetContext BuildAssetContext(const Session& session, const std::strin
 }
 
 // An edit of a gprim's dimensions or axis also re-authors its extent, unless
-// the request sets the extent itself, so the stored bounds follow the shape.
+// the request's own extent was authored, so the stored bounds follow the shape.
 // The extent joins the authored subset, and so the broadcast.
 void AppendComputedExtent(const pxr::UsdStageRefPtr& stage,
                           const idtxcore::SetPrimAttributesRequest& req,
@@ -325,10 +325,11 @@ void AppendComputedExtent(const pxr::UsdStageRefPtr& stage,
 {
     bool dimensions = false;
     for (const auto& r : result.attributes)
+    {
+        if (r.ok && r.name == "extent") return;
         dimensions = dimensions || (r.ok && AttributeDispatcher::AffectsExtent(r.name));
+    }
     if (!dimensions) return;
-    for (const auto& a : req.attributes())
-        if (a.name() == "extent") return;
     AttributeDispatcher::AttributeResult extent;
     if (AttributeDispatcher::AuthorComputedExtent(
             stage->GetPrimAtPath(pxr::SdfPath(req.prim_path())), assets, extent))
