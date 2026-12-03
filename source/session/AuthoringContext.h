@@ -52,6 +52,10 @@ struct AuthoringContext
     // explicit attribute broadcast.
     bool setting_attributes = false;
 
+    // apiSchemas list edits resync the prim definition. Their explicit echo
+    // owns the sequence number; the listener must not emit a transform frame.
+    bool setting_api_schemas = false;
+
     // A shared layer is being reloaded; every stage using it is notified.
     bool reload = false;
 

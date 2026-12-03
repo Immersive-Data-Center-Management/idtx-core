@@ -56,7 +56,8 @@ def _compile_protobuf(env):
         f"{os.path.normpath('transform.proto')}",
         f"{os.path.normpath('session.proto')}",
         f"{os.path.normpath('prim.proto')}",
-        f"{os.path.normpath('attribute.proto')}"
+        f"{os.path.normpath('attribute.proto')}",
+        f"{os.path.normpath('api_schema.proto')}"
     ])
     if result.returncode != 0:
         print(f"Failed to compile protobuffer")

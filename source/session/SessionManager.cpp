@@ -15,6 +15,7 @@
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/editTarget.h>
 #include <pxr/usd/usd/timeCode.h>
+#include <pxr/usd/usd/tokens.h>
 #include <pxr/usd/usdGeom/xformable.h>
 #include <pxr/usd/usdGeom/xformCommonAPI.h>
 #include <pxr/usd/sdf/changeBlock.h>
@@ -35,6 +36,7 @@
 
 #include "concurrency/SharedLayerLock.h"
 #include "concurrency/WorkerExecutor.h"
+#include "ApiSchemaDispatcher.h"
 #include "AttributeDispatcher.h"
 #include "AuthoringContext.h"
 #include "PrimDispatcher.h"
@@ -423,6 +425,39 @@ std::vector<idtxcore::AttributeError> AllFailed(
         failed.push_back(std::move(e));
     }
     return failed;
+}
+
+// API-schema batches have the same bounded admission and ordered echo model
+// as attributes, but author list-edit metadata rather than attribute defaults.
+bool ApiSchemaRequestExceedsBudget(const idtxcore::SetPrimApiSchemasRequest& req)
+{
+    constexpr int kMaxOperations = 1024;
+    constexpr std::size_t kMaxSchemas = 1024;
+    if (req.operations_size() > kMaxOperations || req.ByteSizeLong() > kMaxRequestBytes) return true;
+    std::size_t count = 0;
+    for (const auto& op : req.operations())
+    {
+        count += op.schemas_size();
+        if (count > kMaxSchemas) return true;
+    }
+    return false;
+}
+
+std::string SerializeSetPrimApiSchemasBroadcast(
+    const Session& session, const std::string& prim_path,
+    const std::vector<idtxcore::ApiSchemaListOperation>& operations,
+    std::uint64_t seq, bool replace = false)
+{
+    idtxcore::BaseMessage msg;
+    msg.set_session_id(session.id);
+    msg.set_server_seq(seq);
+    auto* broadcast = msg.mutable_set_prim_api_schemas_broadcast();
+    broadcast->set_prim_path(prim_path);
+    broadcast->set_replace(replace);
+    for (const auto& op : operations) *broadcast->add_operations() = op;
+    std::string payload;
+    if (!msg.SerializeToString(&payload)) return {};
+    return payload;
 }
 
 
@@ -1354,6 +1389,19 @@ SessionManager::SubmitStatus SessionManager::SubmitSetPrimAttributesCommand(
     return status;
 }
 
+SessionManager::SubmitStatus SessionManager::SubmitSetPrimApiSchemasCommand(
+    const std::string& session_id,
+    const idtxcore::SetPrimApiSchemasRequest& request,
+    ConnectionId origin,
+    std::uint64_t request_id) const
+{
+    auto session = Get(session_id);
+    if (!session) return SubmitStatus::UnknownSession;
+    if (ApiSchemaRequestExceedsBudget(request)) return SubmitStatus::RequestTooLarge;
+    return Submit(*session, SetPrimApiSchemasCommand(
+        std::make_unique<const idtxcore::SetPrimApiSchemasRequest>(request), origin, request_id));
+}
+
 // ---------------------------------------------------------------------------
 // Command processing (runs on the session's consumer)
 // ---------------------------------------------------------------------------
@@ -1681,6 +1729,51 @@ void SessionManager::HandleCommand(Session& session, SetPrimAttributesCommand& c
              session.id, req.prim_path(), seq);
 }
 
+void SessionManager::HandleCommand(Session& session, SetPrimApiSchemasCommand& command)
+{
+    if (!command.request) return;
+    const auto& req = *command.request;
+    ApiSchemaDispatcher::AuthoringResult result;
+    try
+    {
+        AuthoringContext context;
+        context.session = &session;
+        context.origin = command.origin;
+        context.setting_api_schemas = true;
+        const AuthoringScope scope(context);
+        result = ApiSchemaDispatcher::Author(session.stage, req);
+    }
+    catch (const std::exception& e)
+    {
+        IDTX_LOG(IDTX_ERROR, "SetPrimApiSchemas threw in session {}: {}", session.id, e.what());
+        SendSetPrimApiSchemasAck(session, command.origin, command.request_id, req.prim_path(),
+                                session.server_seq.load(), ApiSchemaDispatcher::AllFailed(
+                                    req, idtxcore::API_SCHEMA_FAILURE_NOT_AUTHORABLE, e.what()));
+        return;
+    }
+
+    std::uint64_t seq = session.server_seq.load();
+    if (result.authored_any)
+    {
+        session.dirty.store(true, std::memory_order_relaxed);
+        // Schema edits, like attributes, advance the session sequence without
+        // changing the transform-conflict domain.
+        seq = session.server_seq.fetch_add(1) + 1;
+        const auto payload = SerializeSetPrimApiSchemasBroadcast(
+            session, req.prim_path(), result.authored, seq);
+        if (payload.empty())
+        {
+            IDTX_LOG(IDTX_ERROR,
+                     "Session {}: failed to serialize API-schema broadcast for '{}'; "
+                     "clients must resnapshot.", session.id, req.prim_path());
+            return;
+        }
+        BroadcastToAll(session, payload, seq);
+    }
+    SendSetPrimApiSchemasAck(session, command.origin, command.request_id, req.prim_path(),
+                            seq, result.failed);
+}
+
 void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
 {
     if (!session.stage) return;
@@ -1688,7 +1781,7 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
     const std::uint64_t seq = session.server_seq.load();
 
     std::vector<std::string> frames;
-    bool attr_snapshot_failed = false;
+    bool snapshot_failed = false;
     const pxr::SdfLayerHandle session_layer = session.stage->GetSessionLayer();
     if (session_layer)
     {
@@ -1809,6 +1902,30 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
                          [](const auto& a, const auto& b) { return a.first < b.first; });
         for (auto& cf : create_frames) frames.push_back(std::move(cf.second));
 
+        // Schema assignments precede attribute frames, so clients already
+        // have the correct prim definition when they author those values.
+        // Read the exact session-layer list op, including deleted/ordered and
+        // explicit-empty opinions, even for prims below a soft-deleted parent.
+        for (const auto& p : prim_paths)
+        {
+            const auto spec = session_layer->GetPrimAtPath(p);
+            if (!spec || !spec->HasInfo(pxr::UsdTokens->apiSchemas)) continue;
+            std::vector<idtxcore::ApiSchemaListOperation> operations;
+            if (!ApiSchemaDispatcher::ReadAuthoredApiSchemas(spec, operations))
+            {
+                snapshot_failed = true;
+                break;
+            }
+            auto payload = SerializeSetPrimApiSchemasBroadcast(
+                session, p.GetString(), operations, seq, /*replace=*/true);
+            if (payload.empty())
+            {
+                snapshot_failed = true;
+                break;
+            }
+            frames.push_back(std::move(payload));
+        }
+
         // Transform frames for every session-layer prim that authored xform
         // ops, read straight from the layer (see
         // TransformDispatcher::ReadAuthoredLocalTransform). A prim with no
@@ -1843,7 +1960,7 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
         const AttributeAssetContext assets = BuildAssetContext(session, m_locator_.GetRoot());
         for (const auto& p : prim_paths)
         {
-            if (attr_snapshot_failed) break;
+            if (snapshot_failed) break;
             const pxr::SdfPrimSpecHandle spec = session_layer->GetPrimAtPath(p);
             if (!spec) continue;
 
@@ -1861,7 +1978,7 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
                     IDTX_LOG(IDTX_ERROR,
                              "Session {}: cannot encode authored default '{}' on '{}' for snapshot; "
                              "aborting snapshot.", session.id, name, p.GetString());
-                    attr_snapshot_failed = true;
+                    snapshot_failed = true;
                     break;
                 }
                 attrs.push_back(std::move(pa));
@@ -1895,14 +2012,14 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
         auto it = session.clients.find(command.connection);
         if (it == session.clients.end()) return; // left before the snapshot ran
 
-        // A snapshot that could not encode an authored default must not claim
+        // A snapshot that could not encode authored state must not claim
         // completeness: close the connection instead of sending a partial
         // snapshot + SnapshotComplete. The client rebuilds on reconnect.
-        if (attr_snapshot_failed)
+        if (snapshot_failed)
         {
             it->second->close("snapshot_encode_failed");
             IDTX_LOG(IDTX_WARN,
-                     "Closed a client of session {}: snapshot could not encode an authored default.",
+                     "Closed a client of session {}: snapshot could not encode authored state.",
                      session.id);
             return;
         }
@@ -2055,6 +2172,23 @@ void SessionManager::SendSetPrimAttributesAck(Session& session,
     {
         session.versions.RecordSent(connection_id, seq);
     }
+}
+
+void SessionManager::SendSetPrimApiSchemasAck(
+    Session& session, ConnectionId connection_id, std::uint64_t request_id,
+    const std::string& prim_path, std::uint64_t seq,
+    const std::vector<idtxcore::ApiSchemaError>& failed)
+{
+    idtxcore::BaseMessage msg;
+    msg.set_session_id(session.id);
+    msg.set_request_id(request_id);
+    msg.set_server_seq(seq);
+    auto* ack = msg.mutable_set_prim_api_schemas_ack();
+    ack->set_prim_path(prim_path);
+    for (const auto& error : failed) *ack->add_failed() = error;
+    std::string payload;
+    if (msg.SerializeToString(&payload) && SendToConnection(session, connection_id, payload))
+        session.versions.RecordSent(connection_id, seq);
 }
 
 void SessionManager::SendCorrection(Session& session,

@@ -1434,13 +1434,34 @@ TEST_CASE("correction: queue_full is followed by a correction the client ends wi
     WsTestClient ws;
     Join(ws, server, sid);
 
-    // Many times the queue, unpaced, all with base 0, so the queue fills even
-    // though the consumer drains it while the burst is still arriving.
-    constexpr std::uint64_t kBurst = 20000;
-    for (std::uint64_t i = 1; i <= kBurst; ++i) SendUpdate(ws, sid, static_cast<double>(i), i);
+    // Author a transform first so the late joiner's snapshot includes the cube
+    // even when the correction makes every update in the burst stale.
+    SendUpdate(ws, sid, 42.0, 0);
+    const auto initial_ack = Collect(ws, 1, std::chrono::seconds{5}, IsAck);
+    REQUIRE(initial_ack.size() == 1);
+    REQUIRE(initial_ack.front().ack().ok());
 
+    const auto session = server.session_manager().Get(sid);
+    REQUIRE(session != nullptr);
+    constexpr std::uint64_t kBurst = idtx::session::SessionCommandScheduler::kMailboxCapacity + 2;
     std::vector<idtxcore::BaseMessage> received;
-    std::size_t acks = 0;
+    {
+        // Hold the consumer until the last request is rejected. Saturation
+        // must not depend on the websocket producer outrunning the consumer.
+        struct Pause
+        {
+            idtx::session::SessionCommandScheduler& commands;
+            explicit Pause(idtx::session::SessionCommandScheduler& c) : commands(c)
+            { commands.Pause(); }
+            ~Pause() { commands.Resume(); }
+        } paused(*session->commands);
+
+        for (std::uint64_t i = 1; i <= kBurst; ++i) SendUpdate(ws, sid, static_cast<double>(i), i);
+        REQUIRE(WaitForAck(ws, kBurst, received).has_value());
+        REQUIRE(IsAckError(received.back(), "queue_full"));
+    }
+
+    std::size_t acks = std::count_if(received.begin(), received.end(), IsAck);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{60};
     while (acks < kBurst && std::chrono::steady_clock::now() < deadline)
     {

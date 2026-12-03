@@ -94,6 +94,7 @@
     <ClCompile Include="source\middleware\JwtAuthHandler.cpp" />
     <ClCompile Include="source\middleware\OidcConfiguration.cpp" />
     <ClCompile Include="source\server\Server.cpp" />
+    <ClCompile Include="source\session\ApiSchemaDispatcher.cpp" />
     <ClCompile Include="source\session\PrimDispatcher.cpp" />
     <ClCompile Include="source\session\ReferencePathResolver.cpp" />
     <ClCompile Include="source\session\SessionCommandScheduler.cpp" />
@@ -107,6 +108,8 @@
     <ClCompile Include="source\thumbnails\ThumbnailWorker.cpp" />
     <ClCompile Include="source\utils\HttpClient.cpp" />
     <ClCompile Include="tests\FileServingTests.cpp" />
+    <ClCompile Include="tests\ApiSchemaDispatcherTests.cpp" />
+    <ClCompile Include="tests\ApiSchemaWebSocketTests.cpp" />
     <ClCompile Include="tests\main.cpp" />
     <ClCompile Include="tests\SessionRestTests.cpp" />
     <ClCompile Include="tests\StageReloadTests.cpp" />
@@ -127,6 +130,7 @@
     <Content Include="scons\protobuf.py" />
     <Content Include="scons\vcpkg.py" />
     <Content Include="shared\proto_messages\base.proto" />
+    <Content Include="shared\proto_messages\api_schema.proto" />
     <Content Include="shared\proto_messages\prim.proto" />
     <Content Include="shared\proto_messages\session.proto" />
     <Content Include="shared\proto_messages\transform.proto" />
@@ -137,6 +141,7 @@
 
   <ItemGroup>
     <ClInclude Include="shared\include\idtx\proto\base.pb.h" />
+    <ClInclude Include="shared\include\idtx\proto\api_schema.pb.h" />
     <ClInclude Include="shared\include\idtx\proto\session.pb.h" />
     <ClInclude Include="shared\include\idtx\proto\transform.pb.h" />
     <ClInclude Include="shared\include\idtx\utils\Logger.h" />
@@ -161,6 +166,7 @@
     <ClInclude Include="source\routes\websocket\WebSocketRoutes.h" />
     <ClInclude Include="source\server\Server.h" />
     <ClInclude Include="source\session\AuthoringContext.h" />
+    <ClInclude Include="source\session\ApiSchemaDispatcher.h" />
     <ClInclude Include="source\session\BoundedMpscMailbox.h" />
     <ClInclude Include="source\session\FileWriteSlot.h" />
     <ClInclude Include="source\session\PrimDispatcher.h" />

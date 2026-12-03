@@ -163,6 +163,14 @@ void StageNoticeListener::OnObjectsChanged(const pxr::UsdNotice::ObjectsChanged&
         return;
     }
 
+    if (own_command && context.setting_api_schemas)
+    {
+        IDTX_LOG(IDTX_DEBUG,
+                 "Ignoring stage notice in session {}: API schemas broadcast explicitly.",
+                 session->id);
+        return;
+    }
+
     // -----------------------------------------------------------------
     // Reload branch
     //
