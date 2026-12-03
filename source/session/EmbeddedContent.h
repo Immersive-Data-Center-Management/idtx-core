@@ -4,12 +4,14 @@
 #include <cmath>
 #include <google/protobuf/message.h>
 #include <google/protobuf/unknown_field_set.h>
+#include <pxr/usd/ar/packageUtils.h>
 #include <pxr/usd/sdf/path.h>
 #include <pxr/usd/sdf/layer.h>
 #include <pxr/usd/sdf/layerUtils.h>
 #include <pxr/usd/sdf/primSpec.h>
 #include <pxr/usd/sdf/attributeSpec.h>
 #include "CollaborationContract.h"
+#include "ReferencePathResolver.h"
 #include "StageCatalog.h"
 #ifdef GetMessage
 #undef GetMessage
@@ -49,12 +51,52 @@ inline bool PlainPrimPath(const std::string& text) {
     const pxr::SdfPath path(text);
     return path.IsAbsolutePath() && path.IsPrimPath() && !path.ContainsPrimVariantSelection();
 }
-// Check the Sdf layer before opening a composed stage: otherwise references
-// could load external data before an eligibility decision has been made.
-inline std::string EmbeddedLayerEligibility(const pxr::SdfLayerHandle& layer) {
+// References are shared with every session reader. Accept uploaded assets and
+// their transitive composition dependencies, but not ACL-protected managed
+// stages. Check each path before opening its layer, including the outer file of
+// a USDZ package, so composition cannot escape the uploads tree.
+inline std::string EmbeddedAssetsEligibility(std::vector<std::string> pending,
+                                            const idtx::utils::UsdFileLocator& locator) {
+    StageCatalog catalog(locator);
+    std::set<std::string> seen;
+    while (!pending.empty()) {
+        const auto path = std::move(pending.back());
+        pending.pop_back();
+        if (!seen.insert(path).second) continue;
+        if (seen.size() > 1024) return "asset_not_eligible";
+
+        std::string layer_path;
+        pxr::SdfLayer::FileFormatArguments arguments;
+        if (!pxr::SdfLayer::SplitIdentifier(path, &layer_path, &arguments)) return "asset_not_eligible";
+        const auto file = pxr::ArIsPackageRelativePath(layer_path)
+            ? pxr::ArSplitPackageRelativePathOuter(layer_path).first : layer_path;
+        std::string relative;
+        if (!std::filesystem::path(file).is_absolute()
+            || !ReferencePathResolver::IsUnderRoot(file, locator.GetRoot())
+            || locator.ToUploadsRelative(file, relative) != idtx::utils::UsdFileLocator::Status::Ok
+            || !catalog.Allowed(relative, "", "read")) return "asset_not_eligible";
+
+        const auto layer = pxr::SdfLayer::FindOrOpen(path);
+        if (!layer) return "asset_not_eligible";
+        for (const auto& asset : layer->GetCompositionAssetDependencies())
+            pending.push_back(pxr::SdfComputeAssetPathRelativeToLayer(layer, asset));
+    }
+    return {};
+}
+inline std::string EmbeddedCompositionEligibility(const pxr::SdfLayerHandle& layer,
+                                                 const idtx::utils::UsdFileLocator& locator) {
     if (!layer) return "stage_open_failed";
-    if (!layer->GetSubLayerPaths().empty() || !layer->GetCompositionAssetDependencies().empty())
-        return "composition_not_allowed";
+    std::vector<std::string> assets;
+    for (const auto& asset : layer->GetCompositionAssetDependencies())
+        assets.push_back(pxr::SdfComputeAssetPathRelativeToLayer(layer, asset));
+    return EmbeddedAssetsEligibility(std::move(assets), locator);
+}
+// Check the Sdf layer before opening a composed stage. Reference/payload prims
+// and overs on their descendants must remain eligible after a session commit.
+inline std::string EmbeddedLayerEligibility(const pxr::SdfLayerHandle& layer,
+                                           const idtx::utils::UsdFileLocator& locator) {
+    if (!layer) return "stage_open_failed";
+    if (!layer->GetSubLayerPaths().empty()) return "composition_not_allowed";
     const auto root = layer->GetPrimAtPath(pxr::SdfPath("/World"));
     if (!root || root->GetTypeName() != pxr::TfToken("Xform") || !root->GetActive())
         return "collaboration_root_required";
@@ -68,8 +110,11 @@ inline std::string EmbeddedLayerEligibility(const pxr::SdfLayerHandle& layer) {
             const auto prim = layer->GetPrimAtPath(path);
             if (!prim) return;
             if (!path.HasPrefix(pxr::SdfPath("/World"))) { error="outside_collaboration_root"; return; }
-            if (!types.contains(prim->GetTypeName().GetString())) { error="schema_not_allowed"; return; }
-            for (const char* field : {"references","payload","inheritPaths","specializes","variantSetNames","variantSelection","customData"})
+            const bool inherited_type = prim->GetTypeName().IsEmpty()
+                && (prim->GetSpecifier() == pxr::SdfSpecifierOver
+                    || prim->HasInfo(pxr::TfToken("references")) || prim->HasInfo(pxr::TfToken("payload")));
+            if (!inherited_type && !types.contains(prim->GetTypeName().GetString())) { error="schema_not_allowed"; return; }
+            for (const char* field : {"inheritPaths","specializes","variantSetNames","variantSelection","customData"})
                 if (prim->HasInfo(pxr::TfToken(field))) { error="composition_not_allowed"; return; }
         } else if (path.IsPropertyPath()) {
             const auto attribute = layer->GetAttributeAtPath(path);
@@ -82,10 +127,12 @@ inline std::string EmbeddedLayerEligibility(const pxr::SdfLayerHandle& layer) {
                 || attribute->HasInfo(pxr::TfToken("connectionPaths"))) error="asset_not_eligible";
         }
     });
-    return error;
+    if (!error.empty()) return error;
+    return EmbeddedCompositionEligibility(layer, locator);
 }
-inline bool EligibleLayer(const pxr::SdfLayerHandle& layer, std::string& reason) {
-    reason = EmbeddedLayerEligibility(layer);
+inline bool EligibleLayer(const pxr::SdfLayerHandle& layer, const idtx::utils::UsdFileLocator& locator,
+                          std::string& reason) {
+    reason = EmbeddedLayerEligibility(layer, locator);
     return reason.empty();
 }
 // A legacy composition cannot be used as a tunnel into ACL-protected managed

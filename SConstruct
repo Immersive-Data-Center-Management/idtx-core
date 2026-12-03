@@ -98,6 +98,7 @@ def _copy_usd_plugins(target, source, env):
     print("Copy USD Plugin Config..")
     shutil.copytree(f"{usd_root}/lib/usd", f"bin/usd", dirs_exist_ok=True)
     shutil.copytree(f"{usd_root}/plugin/usd", f"bin/plugin/usd", dirs_exist_ok=True)
+    shutil.copytree(f"shared/usd_extension/idtx", f"bin/plugin/usd/idtx", dirs_exist_ok=True)
 
 # configure the main environment to use the different tools to build all we need
 env = Environment(

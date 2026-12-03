@@ -4,6 +4,7 @@
  *
  * Endpoints registered:
  *   - GET  /api/v1/files                        — list uploaded USD files.
+ *   - GET  /api/v1/assets                       — list USD assets and their stage metrics.
  *   - HEAD /api/v1/download/<path>              — check whether a USD file exists.
  *   - GET  /api/v1/download/<path>              — download a USD file.
  *   - POST /api/v1/upload                       — upload a USD file (multipart).
@@ -41,6 +42,10 @@ template <typename CrowApp> class FileServingRoutes
         // Route to list available USD files.
         CROW_ROUTE(m_app_, "/api/v1/files").methods(crow::HTTPMethod::Get)([this](const crow::request& req) {
             return m_fileController_->GetFileList(req, Principal(req));
+        });
+
+        CROW_ROUTE(m_app_, "/api/v1/assets").methods(crow::HTTPMethod::Get)([this](const crow::request& req) {
+            return m_fileController_->GetAssetList(req, Principal(req));
         });
 
         // Route to test for file existence using a HEAD request.

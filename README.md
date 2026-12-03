@@ -64,6 +64,9 @@ The default port of the server is `8080`. The `.env` setting `SERVER_PORT=<other
 
 To build and run the backend within a container, the `Dockerfile` of the repository can be used to build the image using a container runtime like Docker. Once build, run the image. The image exposes the port `8080`. When running the container version ensure the afforementioned environment is passed into the container.
 
+To run the prebuilt `0.7.0-studio` image with `bin/.env` and local upload/session
+folders, see [Run the studio container locally](docs/run-studio-locally.md).
+
 ## Build and Run Tests
 
 The project uses `doctests` to run automated tests for the server functionality. To build the test runner execute:
@@ -94,6 +97,7 @@ policy are separate settings.
 | `/api/v1/auth/login`               | No             | POST    | Expects a username and password to authenticate against the provided IDP and hand out a JWT to be used for endpoints requiring authentication. |
 | `/api/v1/health`                   | No             | GET     | Health check endpoint |
 | `/api/v1/files`                    | Yes            | GET     | Returns a list of files available in the servers `uploads` folder as JSON response |
+| `/api/v1/assets`                   | Yes            | GET     | Recursively lists USD files in `uploads/assets` with names, stage metrics and reference paths. Optional `anchor_path` makes paths stage-relative. |
 | `/api/v1/download/<path>`          | Yes            | HEAD    | Return 200 if a valid file exists at the given path. |
 | `/api/v1/download/<path>`          | Yes            | GET     | Returns the contents of the file addressed by `<path>` |
 | `/api/v1/upload`                   | Yes            | POST    | Upload a USD file (`.usd`, `.usda`, `.usdc`, `.usdz`). See below. |
@@ -117,6 +121,43 @@ policy are separate settings.
 Authentication above assumes JWT validation is enabled. Session and stage ACLs
 add permission checks for `embedded-v1`; disabling authentication does not bypass
 those checks.
+
+#### Listing USD assets
+
+`GET /api/v1/assets` lists `.usd`, `.usda`, `.usdc` and `.usdz` files in
+`uploads/assets/` and its subfolders:
+
+```json
+{
+  "assets": [
+    {
+      "name": "chair",
+      "up_axis": "Z",
+      "meters_per_unit": 0.01,
+      "path": "/assets/somefolder/chair.usdz"
+    }
+  ]
+}
+```
+
+`name` is the filename without its extension. Stage metrics use USD's effective
+values, including its fallback up axis (normally `Y`) and `0.01` meters per unit
+when not authored. Paths use `/` separators and are rooted at the server's uploads
+folder, so they can be passed as server payload/reference paths.
+The filesystem location follows `IDTX_UPLOADS_ROOT` (a native relative or absolute
+path); API paths use `/` consistently on macOS, Windows and in containers.
+
+With `GET /api/v1/assets?anchor_path=/worlds/my_world.usda`, the example asset's
+`path` becomes `../assets/somefolder/chair.usdz`. The anchor names a stage, and
+paths are relative to its **containing directory**. Same-directory or descendant
+paths begin with `./` so USD treats them as anchored references. The anchor may
+start with `/` or be uploads-relative and need not exist yet. Invalid anchor
+paths return `400`; symlinks escaping the uploads root return `403`.
+
+The `name_contains` and `extension` filters work as on `/api/v1/files`
+(e.g. `?name_contains=chair&extension=usdz`). A missing or empty assets directory
+returns `{"assets": []}`. Invalid/unreadable USD files and files the caller cannot
+read are omitted.
 
 #### Uploading USD files
 
@@ -358,6 +399,7 @@ negotiated runtime presence.
 - **Snapshot.** After the `Handshake`, a joining client receives a snapshot of the session's state: one `TransformBroadcast` per prim with session overrides, one `SetPrimApiSchemasBroadcast` per prim with authored API-schema list edits, one `SetPrimAttributesBroadcast` per prim with authored attribute defaults (plus the creation and `active=false` frames of prims the session created or deleted), followed by `SnapshotComplete`, all carrying the same `server_seq` (which can be `0` for a resumed session before any live mutation — such frames are still applied in arrival order). Live broadcasts can arrive before the snapshot; the snapshot frames supersede them. A client can ask for the same snapshot at any time with `SnapshotRequest`; it is taken in the session's command order, and its `SnapshotComplete` echoes the request's `request_id` (it is `0` after a join). A request the session cannot accept is answered with a not-ok `Ack` (`queue_full`, `session_closing`) instead.
 - **Attribute authoring.** `SetPrimAttributesRequest` authors a bounded batch of arbitrary typed attribute default values on one prim (scope: default values on active, defined prims; transforms go through `TransformUpdate` and are rejected here). The server validates each attribute, authors the valid subset into the session layer under one `server_seq`, echoes the authored subset to **every** client including the initiator as a `SetPrimAttributesBroadcast` (ordered echoes establish authoritative values — there is no base/staleness check), and sends the initiator one `SetPrimAttributesAck` listing **only** the attributes that failed (empty `failed` = full success; every attribute failed = nothing authored, including transport rejections `queue_full` / `session_closing` / `request_too_large`, which carry `server_seq` `0`). Per-attribute failure reasons are a typed enum (`AttributeFailureReason`). Changing a gprim's dimensions or axis (`size`, `radius`, `height`, `width`, `length`, `axis`) also re-authors its `extent` from the new values, unless the request's own `extent` is authored; the computed extent is part of the echoed subset. Partial success is not semantic atomicity. Attribute-only changes advance the global `server_seq` but are **not** part of the transform-conflict domain, so they never stale an in-flight transform on the same prim. The initiator reconciles the ack against its pending edits and the authoritative broadcast; a missing ack (timeout/disconnect) is an unknown outcome to recover by resnapshot, never a licence to blindly retry.
 - **Prim creation and duplication.** `CreatePrimRequest` creates a built-in prim (Cube, Sphere, Cone, Cylinder, Capsule, Plane, Xform) or a reference/payload prim under `parent_path`; the server names it and echoes a `CreatePrimBroadcast` to every client, then acks the initiator. Built-in prims get 1 m based dimensions in the stage's units (`metersPerUnit`): cube edge 1 m; sphere, cylinder and cone 1 m across and 1 m high; capsule 1 m high, 0.5 m across; plane 1 x 1 m. The request's optional `attributes` (same rules as `SetPrimAttributesRequest`) are authored together with the creation and override those defaults; the creation is atomic: if any attribute cannot be authored, nothing is created and the `Ack` reports `invalid_attribute`. The server computes a built-in prim's `extent` from its final dimensions unless the request sets one. The broadcast carries the authored attributes, followed by that computed extent, so it matches what a late joiner's snapshot reports. A client duplicates a prim by reading the source's type or asset, transform and authored attributes and sending them in a `CreatePrimRequest` under any parent.
+  In `embedded-v1`, editors can create references and payloads beneath `/World` using `PRIM_TYPE_REF`, `reference_path` and optional `ref_type`. Paths beginning with `/` are uploads-root-relative; `./` and `../` are relative to the session's root-layer directory. The target and its transitive composition dependencies must be readable uploaded assets (including USDZ packages), within the uploads root and outside ACL-protected managed stages. Invalid target paths return `invalid_reference`; ineligible dependencies return `asset_not_eligible`. These creations participate in canonical broadcasts, mutation receipts, snapshots and commits.
 - **Layer reload.** When a file the session's stage uses changes on the server (a commit of any session, or an upload replacing it), the server reloads it and sends `LayerReloaded` with the file's `usd_path` and `usd_uri` (built like the `Handshake`'s). `usd_path` is the file's canonical path relative to the uploads root: decoded, without `./` or repeated `/`, and the same whatever spelling a session or a reference used for it. Clients should therefore resolve their own references to the same canonical form to match it. This covers the session's root file and every file it sublayers, references or payloads. Edits of prims the reloaded file no longer has are dropped from the session. The client then:
   1. re-fetches that one file, bypassing any cached copy, and rebuilds what it shows from it. While it does, it can ignore stage frames (transform, creation, API-schema, attribute and active broadcasts): the file and the snapshot below supersede them. A further `LayerReloaded` for another file is noted and handled the same way.
   2. sends `SnapshotRequest`, because a rebuilt stage no longer holds the session's edits, and processes frames normally again.
@@ -369,6 +411,8 @@ negotiated runtime presence.
 ##### API-schema list editing
 
 `SetPrimApiSchemasRequest` authors the `apiSchemas` metadata of one active, defined, editable prim. The protocol is defined in [api_schema.proto](shared/proto_messages/api_schema.proto); its `BaseMessage` fields are `set_prim_api_schemas`, `set_prim_api_schemas_broadcast` and `set_prim_api_schemas_ack`.
+
+API-schema authoring is available in both `legacy` and `embedded-v1`. Embedded members need edit permission and must target a strict descendant of `/World`; rejections report `API_SCHEMA_FAILURE_PERMISSION_DENIED` or `API_SCHEMA_FAILURE_CONTENT_POLICY` respectively. Registered plugin schemas such as `IdtxCollisionBodyAPI` use the same USD validation as built-in API schemas; their schema plugin must be installed on the server. Initial creation attributes follow the same property and value policy as subsequent attribute edits.
 
 Each request contains an ordered array of operations. Each operation replaces one USD list-op bucket with its `schemas` array:
 

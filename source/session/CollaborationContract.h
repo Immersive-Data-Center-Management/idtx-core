@@ -213,7 +213,8 @@ struct CollaborationContract
                            const std::string& path,std::string& error) const
     {
         if (!Authorize(connection,"edit")) { error="permission_denied"; return false; }
-        if (operation!="create" && operation!="transform" && operation!="active" && operation!="attributes")
+        if (operation!="create" && operation!="transform" && operation!="active" && operation!="attributes"
+            && operation!="api_schemas")
             { error="operation_not_allowed"; return false; }
         // Create targets a parent; all other operations target a strict child.
         if ((operation=="create" && path==protected_root)

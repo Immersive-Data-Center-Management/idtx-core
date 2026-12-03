@@ -103,6 +103,24 @@ class FileServingController
     crow::response GetFileList(const crow::request& req, const std::string& principal = {});
 
     /**
+     * @brief Enumerate USD assets recursively under uploads/assets.
+     *
+     * Returns {"assets": [...]} with each file's stem as "name", "up_axis",
+     * "meters_per_unit" (including USD fallbacks), and "path". Paths start
+     * with "/assets/" unless the optional anchor_path query parameter names
+     * a stage under uploads; then they are relative to that stage's directory,
+     * prefixed with "./" or "../" for use as USD references or payloads.
+     * The anchor is a path calculation only and need not exist yet.
+     *
+     * @param req       Supports anchor_path, name_contains and extension queries.
+     * @param principal Caller identity used to filter by stage read permission.
+     * @return JSON list (empty if assets/ is absent). Unreadable or invalid USD
+     *         files and files outside uploads are skipped. Invalid anchors
+     *         return 400, anchors escaping uploads return 403.
+     */
+    crow::response GetAssetList(const crow::request& req, const std::string& principal = {});
+
+    /**
      * @brief HEAD probe for the existence of a specific USD file.
      *
      * Runs the same path validation as @c ServeFile but does not write a

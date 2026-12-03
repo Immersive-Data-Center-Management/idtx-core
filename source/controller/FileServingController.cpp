@@ -16,10 +16,13 @@
 #include <pxr/base/vt/value.h>
 #include <pxr/base/vt/dictionary.h>
 #include <pxr/usd/sdf/layer.h>
+#include <pxr/usd/usd/stage.h>
+#include <pxr/usd/usdGeom/metrics.h>
 
 #include "concurrency/SharedLayerLock.h"
 #include "dto/ErrorResponse.h"
 #include "dto/UploadDto.h"
+#include "session/ReferencePathResolver.h"
 #include "session/SessionManager.h"
 #include "session/StageCatalog.h"
 
@@ -149,6 +152,92 @@ crow::response FileServingController::GetFileList(const crow::request& req, cons
     catch (const std::exception& e)
     {
         return crow::response(500, json{{"error", e.what()}}.dump());
+    }
+}
+
+crow::response FileServingController::GetAssetList(const crow::request& req, const std::string& principal)
+{
+    try
+    {
+        auto& locator = Locator();
+        const fs::path root = fs::canonical(locator.GetRoot());
+        fs::path anchor_dir;
+        if (const char* anchor_path = req.url_params.get("anchor_path"))
+        {
+            std::string decoded;
+            const auto status = locator.ValidatePath(anchor_path, decoded);
+            // API root separators must be stripped before native path parsing:
+            // Windows would otherwise interpret '//worlds/...' as a UNC root.
+            decoded.erase(0, decoded.find_first_not_of('/'));
+            if (status != idtx::utils::UsdFileLocator::Status::Ok ||
+                !idtx::utils::UsdFileLocator::IsUsdFilename(fs::path(decoded).filename().string()))
+            {
+                return idtx::dto::make_error(400, "invalid_request",
+                                             "anchor_path must name a USD stage under uploads.");
+            }
+
+            // A leading '/' denotes the uploads root, not the server's filesystem root.
+            const fs::path anchor = root / fs::path(decoded);
+            if (!idtx::session::ReferencePathResolver::IsUnderRoot(anchor, root))
+                return idtx::dto::make_error(403, "forbidden_path", "anchor_path is outside the uploads root.");
+            anchor_dir = fs::weakly_canonical(anchor).parent_path();
+        }
+
+        const std::string name_filter = req.url_params.get("name_contains") ? req.url_params.get("name_contains") : "";
+        const std::string ext_filter = req.url_params.get("extension") ? req.url_params.get("extension") : "";
+        const fs::path assets_root = root / "assets";
+        json assets = json::array();
+
+        if (fs::exists(assets_root) && idtx::session::ReferencePathResolver::IsUnderRoot(assets_root, root))
+        {
+            const idtx::session::StageCatalog catalog(locator);
+            for (const auto& entry:
+                 fs::recursive_directory_iterator(assets_root, fs::directory_options::skip_permission_denied))
+            {
+                std::error_code ec;
+                if (!entry.is_regular_file(ec) || ec) continue;
+
+                const auto& path = entry.path();
+                const std::string filename = path.filename().string();
+                if (!idtx::utils::UsdFileLocator::IsUsdFilename(filename)) continue;
+                if (!name_filter.empty() && filename.find(name_filter) == std::string::npos) continue;
+                if (!ext_filter.empty() && !filename.ends_with("." + ext_filter)) continue;
+
+                const fs::path resolved = fs::canonical(path, ec);
+                if (ec || !idtx::session::ReferencePathResolver::IsUnderRoot(resolved, root)) continue;
+                if (!catalog.Allowed(resolved.lexically_relative(root).generic_string(), principal, "read")) continue;
+
+                const std::string asset_path =
+                    anchor_dir.empty() ? "/" + path.lexically_relative(root).generic_string()
+                                       : idtx::session::ReferencePathResolver::ToAnchoredRelative(resolved, anchor_dir);
+                if (asset_path.empty()) continue;
+
+                // Read metadata without populating asset geometry or loading payloads.
+                // The lock outlives the stage, which can share layers with live sessions.
+                std::shared_lock layers(idtx::concurrency::SharedLayers());
+                const auto stage = pxr::UsdStage::OpenMasked(resolved.generic_string(), pxr::UsdStagePopulationMask{},
+                                                             pxr::UsdStage::LoadNone);
+                if (!stage)
+                {
+                    IDTX_LOG(IDTX_WARN, "Skipping unreadable USD asset '{}'.", path.string());
+                    continue;
+                }
+
+                assets.push_back({{"name", path.stem().string()},
+                                  {"up_axis", pxr::UsdGeomGetStageUpAxis(stage).GetString()},
+                                  {"meters_per_unit", pxr::UsdGeomGetStageMetersPerUnit(stage)},
+                                  {"path", asset_path}});
+            }
+        }
+
+        crow::response res(200, json{{"assets", assets}}.dump());
+        res.set_header("Content-Type", "application/json");
+        return res;
+    }
+    catch (const std::exception& e)
+    {
+        IDTX_LOG(IDTX_ERROR, "Failed to list USD assets: {}", e.what());
+        return idtx::dto::make_error(500, "internal_error", "Unable to list USD assets.");
     }
 }
 

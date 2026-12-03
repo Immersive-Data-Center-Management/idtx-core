@@ -110,7 +110,7 @@ json StageCatalog::Describe(const json& record,const std::string& principal) con
             double units=0.0;
             if(layer->HasField(pxr::SdfPath::AbsoluteRootPath(),pxr::UsdGeomTokens->metersPerUnit,&units))
                 meters_per_unit=units;
-            if(!EligibleLayer(layer,reason)) reasons.push_back(reason);
+            if(!EligibleLayer(layer,locator_,reason)) reasons.push_back(reason);
         }
     }
     if(record.value("state","ready")!="ready") reasons.push_back("creation_incomplete");
@@ -126,9 +126,12 @@ json StageCatalog::Describe(const json& record,const std::string& principal) con
 }
 json StageCatalog::List(const std::string& principal,const std::string& filter,std::size_t offset,std::size_t limit,bool eligible_only) const
 {
-    std::lock_guard lock(mutex_);
     std::map<std::string,json> by_file;
-    for(const auto& record:Records()) by_file.emplace(record.at("usd_file").get<std::string>(),record);
+    {
+        std::lock_guard lock(mutex_);
+        for(const auto& record:Records()) by_file.emplace(record.at("usd_file").get<std::string>(),record);
+    }
+    // Describing a stage checks its dependency ACLs through this catalog too.
     std::error_code ec;
     if(fs::exists(locator_.GetRoot(),ec))
         for(const auto& entry:fs::recursive_directory_iterator(locator_.GetRoot(),fs::directory_options::skip_permission_denied))
@@ -172,7 +175,7 @@ json StageCatalog::Create(const std::string& principal,const json& request,const
     validator.SetAcl(request.value("acl",json::object()));
     const auto canonical=json{{"name",name},{"template","empty"},{"up_axis",axis},{"meters_per_unit",units},
         {"acl",validator.Metadata().at("acl")},{"collaboration_root","/World"}};
-    std::lock_guard lock(mutex_);
+    std::unique_lock lock(mutex_);
     json record;
     for(const auto& existing:Records())
         if(existing.value("owner","")==principal && existing.value("idempotency_key","")==key)
@@ -211,6 +214,7 @@ json StageCatalog::Create(const std::string& principal,const json& request,const
         record["state"]="ready";
         if(!SessionPersistence::WriteCheckpoint(record_path,record,error)) throw std::runtime_error(error);
     }
+    lock.unlock();
     return Describe(record,principal);
 }
 }

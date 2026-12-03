@@ -869,7 +869,7 @@ std::shared_ptr<Session> SessionManager::OpenSession(const std::string& usd_file
 
     if (metadata.value("profile", "legacy") == "embedded-v1")
     {
-        out_error = EmbeddedLayerEligibility(root_layer);
+        out_error = EmbeddedLayerEligibility(root_layer, m_locator_);
         if (!out_error.empty())
         {
             out_status = CreateStatus::StageOpenFailed;
@@ -897,6 +897,16 @@ std::shared_ptr<Session> SessionManager::OpenSession(const std::string& usd_file
         out_error = "invalid checkpoint layer";
         out_status = CreateStatus::StageOpenFailed;
         return nullptr;
+    }
+    if (metadata.value("profile", "legacy") == "embedded-v1")
+    {
+        // Assets may have changed since a reference/payload was checkpointed.
+        out_error = EmbeddedCompositionEligibility(sidecar_layer, m_locator_);
+        if (!out_error.empty())
+        {
+            out_status = CreateStatus::StageOpenFailed;
+            return nullptr;
+        }
     }
 
     pxr::UsdStageRefPtr stage = pxr::UsdStage::Open(root_layer, sidecar_layer);
@@ -1669,12 +1679,13 @@ void SessionManager::ProcessCommand(Session& session, SessionCommand&& command)
                     }
                     if constexpr (std::is_same_v<T, CreatePrimCommand>)
                     {
-                        // v1 allows built-in data prims only. Asset references require
-                        // a future catalog with validated transitive dependencies.
-                        if (cmd.request->type() == idtxcore::PRIM_TYPE_REF || cmd.request->has_reference_path() ||
-                            cmd.request->has_ref_type())
+                        // Reference fields belong only to reference/payload prims.
+                        // Asset resolution and dependency checks run before authoring.
+                        if ((cmd.request->type() != idtxcore::PRIM_TYPE_REF &&
+                             (cmd.request->has_reference_path() || cmd.request->has_ref_type())) ||
+                            (cmd.request->has_ref_type() && !idtxcore::PrimRefType_IsValid(cmd.request->ref_type())))
                         {
-                            reject("asset_not_eligible");
+                            reject("invalid_reference");
                             return;
                         }
                         if (!BoundedNumbers(*cmd.request))
@@ -1794,12 +1805,25 @@ void SessionManager::HandleCommand(Session& session, CreatePrimCommand& command)
     }
 
     const idtxcore::CreatePrimRequest& req = *command.request;
-    if (!session.collaboration && req.type() == idtxcore::PRIM_TYPE_REF)
+    if (req.type() == idtxcore::PRIM_TYPE_REF)
     {
         ReferencePathResolver::Resolved resolved;
         if (ReferencePathResolver::Resolve(req.reference_path(), m_locator_.GetRoot(), session.stage->GetRootLayer(),
-                                           resolved) == ReferencePathResolver::Status::Ok &&
-            !LegacyLayerAllowed(pxr::SdfLayer::FindOrOpen(resolved.authored_asset), m_locator_))
+                                           resolved) != ReferencePathResolver::Status::Ok)
+        {
+            SendAck(session, command.origin, command.request_id, false, "invalid_reference");
+            return;
+        }
+        if (session.collaboration)
+        {
+            const auto error = EmbeddedAssetsEligibility({resolved.authored_asset}, m_locator_);
+            if (!error.empty())
+            {
+                SendAck(session, command.origin, command.request_id, false, error.c_str());
+                return;
+            }
+        }
+        else if (!LegacyLayerAllowed(pxr::SdfLayer::FindOrOpen(resolved.authored_asset), m_locator_))
         {
             SendAck(session, command.origin, command.request_id, false, "incompatible_content_policy");
             return;
