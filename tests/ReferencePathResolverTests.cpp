@@ -161,6 +161,31 @@ TEST_CASE("referencing the session's own root layer is rejected")
     Tree t;
     ReferencePathResolver::Resolved r;
     CHECK(t.Resolve("/scene.usda", r) == Status::SelfReference);
+    CHECK(t.Resolve("./scene.usda", r) == Status::SelfReference);
+}
+
+TEST_CASE("referencing a root layer opened through a symlink is rejected")
+{
+    Tree t;
+    // A usable defaultPrim would let the self-reference succeed if the guard
+    // missed it. Open the root through an alias, independently of temp-dir links.
+    Tree::Write(t.root_file,
+                "#usda 1.0\n"
+                "(\n    defaultPrim = \"Root\"\n)\n"
+                "def Xform \"Root\" {}\n");
+    const fs::path alias = t.root / "linked_uploads";
+    std::error_code ec;
+    fs::create_directory_symlink(t.uploads, alias, ec);
+    if (ec)
+    {
+        MESSAGE("Directory symlinks unavailable: " << ec.message());
+        return;
+    }
+    t.root_file = alias / "scene.usda";
+
+    ReferencePathResolver::Resolved r;
+    CHECK(t.Resolve("/scene.usda", r) == Status::SelfReference);
+    CHECK(t.Resolve("./scene.usda</Root>", r) == Status::SelfReference);
 }
 
 TEST_CASE("a <prim> suffix is parsed and preserved on the broadcast path")

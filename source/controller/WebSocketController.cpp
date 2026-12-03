@@ -11,6 +11,7 @@
 
 #include "session/Session.h"
 #include "session/SessionManager.h"
+#include "session/ApiSchemaDispatcher.h"
 
 namespace
 {
@@ -307,6 +308,34 @@ void WebSocketController::OnMessage(crow::websocket::connection& conn,
             if (ack_msg.SerializeToString(&payload)) conn.send_binary(payload);
             break;
         }
+        case idtxcore::BaseMessage::kSetPrimApiSchemas:
+        {
+            const std::uint64_t request_id = msg.request_id();
+            const auto& req = msg.set_prim_api_schemas();
+            const auto status = m_manager_->SubmitSetPrimApiSchemasCommand(
+                ws_data->session_id, req, ws_data->connection_id, request_id);
+            if (status == SubmitStatus::Accepted) break;
+
+            // Admission failures use the same indexed, per-schema Ack as
+            // authoring failures. No stage was observed, so server_seq is 0.
+            const auto reason = status == SubmitStatus::QueueFull
+                ? idtxcore::API_SCHEMA_FAILURE_QUEUE_FULL
+                : status == SubmitStatus::RequestTooLarge
+                    ? idtxcore::API_SCHEMA_FAILURE_REQUEST_TOO_LARGE
+                    : idtxcore::API_SCHEMA_FAILURE_SESSION_CLOSING;
+            const char* detail = status == SubmitStatus::RequestTooLarge
+                ? "API-schema request exceeds the admission budget" : RejectionReason(status);
+            idtxcore::BaseMessage ack_msg;
+            ack_msg.set_session_id(ws_data->session_id);
+            ack_msg.set_request_id(request_id);
+            auto* ack = ack_msg.mutable_set_prim_api_schemas_ack();
+            ack->set_prim_path(req.prim_path());
+            for (const auto& error : idtx::session::ApiSchemaDispatcher::AllFailed(req, reason, detail))
+                *ack->add_failed() = error;
+            std::string payload;
+            if (ack_msg.SerializeToString(&payload)) conn.send_binary(payload);
+            break;
+        }
         case idtxcore::BaseMessage::kSnapshotRequest:
         {
             // Queue a snapshot of the session's state for this client, for
@@ -335,6 +364,8 @@ void WebSocketController::OnMessage(crow::websocket::connection& conn,
         case idtxcore::BaseMessage::kSetPrimActiveBroadcast:
         case idtxcore::BaseMessage::kSetPrimAttributesBroadcast:
         case idtxcore::BaseMessage::kSetPrimAttributesAck:
+        case idtxcore::BaseMessage::kSetPrimApiSchemasBroadcast:
+        case idtxcore::BaseMessage::kSetPrimApiSchemasAck:
         case idtxcore::BaseMessage::kLayerReloaded:
         case idtxcore::BaseMessage::kAck:
         case idtxcore::BaseMessage::kError:

@@ -151,10 +151,11 @@ ReferencePathResolver::Status ReferencePathResolver::Resolve(
         return Status::LayerUnreadable;
     }
 
-    // Self-reference guard via the layer's canonical identifier: FindOrOpen
-    // returns the already-open root layer when the target resolves to it, so an
-    // identifier match is an exact self-reference (no path-string normalisation).
-    if (layer->GetIdentifier() == root_layer->GetIdentifier())
+    // USD identifiers can retain different symlink spellings for the same file
+    // (e.g. /var and /private/var on macOS). Compare the normalised on-disk paths
+    // too, since FindOrOpen need not return the already-open root layer.
+    if (layer->GetIdentifier() == root_layer->GetIdentifier()
+        || target_abs == Normalise(root_layer->GetRealPath()))
     {
         IDTX_LOG(IDTX_WARN, "reference_path '{}' targets the session's own root layer; rejecting.",
                  asset_str);

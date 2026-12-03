@@ -21,6 +21,7 @@
 #include <idtx/proto/transform.pb.h>
 #include <idtx/proto/prim.pb.h>
 #include <idtx/proto/attribute.pb.h>
+#include <idtx/proto/api_schema.pb.h>
 
 #include "FileWriteSlot.h"
 
@@ -232,6 +233,29 @@ struct SetPrimAttributesCommand
 };
 
 /**
+ * @brief Author apiSchemas list-edit buckets on one prim with per-schema
+ *        partial success, an echo to every client and a failures-only Ack.
+ *
+ * Like attributes, these edits run in command order without a transform base
+ * check. The request is owned so the mailbox command stays nothrow-movable.
+ */
+struct SetPrimApiSchemasCommand
+{
+    std::unique_ptr<const idtxcore::SetPrimApiSchemasRequest> request;
+    ConnectionId origin{};
+    std::uint64_t request_id{};
+
+    SetPrimApiSchemasCommand(std::unique_ptr<const idtxcore::SetPrimApiSchemasRequest> r,
+                            ConnectionId o, std::uint64_t id) noexcept
+        : request(std::move(r)), origin(o), request_id(id) {}
+    SetPrimApiSchemasCommand(SetPrimApiSchemasCommand&&) noexcept = default;
+    SetPrimApiSchemasCommand& operator=(SetPrimApiSchemasCommand&&) noexcept = default;
+    SetPrimApiSchemasCommand(const SetPrimApiSchemasCommand&) = delete;
+    SetPrimApiSchemasCommand& operator=(const SetPrimApiSchemasCommand&) = delete;
+    ~SetPrimApiSchemasCommand() noexcept = default;
+};
+
+/**
  * @brief Commit the session's overrides into the original USD file.
  *
  * The consumer writes the file; the file's layer is then reloaded off the
@@ -291,6 +315,7 @@ using SessionCommand = std::variant<
     CreatePrimCommand,
     SetPrimActiveCommand,
     SetPrimAttributesCommand,
+    SetPrimApiSchemasCommand,
     CommitCommand,
     FlushCommand,
     CorrectionCommand>;
