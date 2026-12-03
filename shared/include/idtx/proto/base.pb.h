@@ -34,6 +34,7 @@
 #include "session.pb.h"
 #include "prim.pb.h"
 #include "attribute.pb.h"
+#include "api_schema.pb.h"
 // @@protoc_insertion_point(includes)
 
 // Must be included last.
@@ -1311,6 +1312,9 @@ class BaseMessage final : public ::google::protobuf::Message
     kSetPrimAttributesBroadcast = 17,
     kSetPrimAttributesAck = 18,
     kMutationReceipt = 21,
+    kSetPrimApiSchemas = 22,
+    kSetPrimApiSchemasBroadcast = 23,
+    kSetPrimApiSchemasAck = 24,
     MESSAGE_NOT_SET = 0,
   };
   static constexpr int kIndexInFileMessages = 5;
@@ -1421,6 +1425,9 @@ class BaseMessage final : public ::google::protobuf::Message
     kSetPrimAttributesBroadcastFieldNumber = 17,
     kSetPrimAttributesAckFieldNumber = 18,
     kMutationReceiptFieldNumber = 21,
+    kSetPrimApiSchemasFieldNumber = 22,
+    kSetPrimApiSchemasBroadcastFieldNumber = 23,
+    kSetPrimApiSchemasAckFieldNumber = 24,
   };
   // optional string session_id = 1;
   bool has_session_id() const;
@@ -1792,6 +1799,63 @@ class BaseMessage final : public ::google::protobuf::Message
   ::idtxcore::MutationReceipt* PROTOBUF_NONNULL _internal_mutable_mutation_receipt();
 
   public:
+  // .idtxcore.SetPrimApiSchemasRequest set_prim_api_schemas = 22;
+  bool has_set_prim_api_schemas() const;
+  private:
+  bool _internal_has_set_prim_api_schemas() const;
+
+  public:
+  void clear_set_prim_api_schemas() ;
+  const ::idtxcore::SetPrimApiSchemasRequest& set_prim_api_schemas() const;
+  [[nodiscard]] ::idtxcore::SetPrimApiSchemasRequest* PROTOBUF_NULLABLE release_set_prim_api_schemas();
+  ::idtxcore::SetPrimApiSchemasRequest* PROTOBUF_NONNULL mutable_set_prim_api_schemas();
+  void set_allocated_set_prim_api_schemas(::idtxcore::SetPrimApiSchemasRequest* PROTOBUF_NULLABLE value);
+  void unsafe_arena_set_allocated_set_prim_api_schemas(::idtxcore::SetPrimApiSchemasRequest* PROTOBUF_NULLABLE value);
+  ::idtxcore::SetPrimApiSchemasRequest* PROTOBUF_NULLABLE unsafe_arena_release_set_prim_api_schemas();
+
+  private:
+  const ::idtxcore::SetPrimApiSchemasRequest& _internal_set_prim_api_schemas() const;
+  ::idtxcore::SetPrimApiSchemasRequest* PROTOBUF_NONNULL _internal_mutable_set_prim_api_schemas();
+
+  public:
+  // .idtxcore.SetPrimApiSchemasBroadcast set_prim_api_schemas_broadcast = 23;
+  bool has_set_prim_api_schemas_broadcast() const;
+  private:
+  bool _internal_has_set_prim_api_schemas_broadcast() const;
+
+  public:
+  void clear_set_prim_api_schemas_broadcast() ;
+  const ::idtxcore::SetPrimApiSchemasBroadcast& set_prim_api_schemas_broadcast() const;
+  [[nodiscard]] ::idtxcore::SetPrimApiSchemasBroadcast* PROTOBUF_NULLABLE release_set_prim_api_schemas_broadcast();
+  ::idtxcore::SetPrimApiSchemasBroadcast* PROTOBUF_NONNULL mutable_set_prim_api_schemas_broadcast();
+  void set_allocated_set_prim_api_schemas_broadcast(::idtxcore::SetPrimApiSchemasBroadcast* PROTOBUF_NULLABLE value);
+  void unsafe_arena_set_allocated_set_prim_api_schemas_broadcast(::idtxcore::SetPrimApiSchemasBroadcast* PROTOBUF_NULLABLE value);
+  ::idtxcore::SetPrimApiSchemasBroadcast* PROTOBUF_NULLABLE unsafe_arena_release_set_prim_api_schemas_broadcast();
+
+  private:
+  const ::idtxcore::SetPrimApiSchemasBroadcast& _internal_set_prim_api_schemas_broadcast() const;
+  ::idtxcore::SetPrimApiSchemasBroadcast* PROTOBUF_NONNULL _internal_mutable_set_prim_api_schemas_broadcast();
+
+  public:
+  // .idtxcore.SetPrimApiSchemasAck set_prim_api_schemas_ack = 24;
+  bool has_set_prim_api_schemas_ack() const;
+  private:
+  bool _internal_has_set_prim_api_schemas_ack() const;
+
+  public:
+  void clear_set_prim_api_schemas_ack() ;
+  const ::idtxcore::SetPrimApiSchemasAck& set_prim_api_schemas_ack() const;
+  [[nodiscard]] ::idtxcore::SetPrimApiSchemasAck* PROTOBUF_NULLABLE release_set_prim_api_schemas_ack();
+  ::idtxcore::SetPrimApiSchemasAck* PROTOBUF_NONNULL mutable_set_prim_api_schemas_ack();
+  void set_allocated_set_prim_api_schemas_ack(::idtxcore::SetPrimApiSchemasAck* PROTOBUF_NULLABLE value);
+  void unsafe_arena_set_allocated_set_prim_api_schemas_ack(::idtxcore::SetPrimApiSchemasAck* PROTOBUF_NULLABLE value);
+  ::idtxcore::SetPrimApiSchemasAck* PROTOBUF_NULLABLE unsafe_arena_release_set_prim_api_schemas_ack();
+
+  private:
+  const ::idtxcore::SetPrimApiSchemasAck& _internal_set_prim_api_schemas_ack() const;
+  ::idtxcore::SetPrimApiSchemasAck* PROTOBUF_NONNULL _internal_mutable_set_prim_api_schemas_ack();
+
+  public:
   void clear_message();
   MessageCase message_case() const;
   // @@protoc_insertion_point(class_scope:idtxcore.BaseMessage)
@@ -1813,11 +1877,14 @@ class BaseMessage final : public ::google::protobuf::Message
   void set_has_set_prim_attributes_broadcast();
   void set_has_set_prim_attributes_ack();
   void set_has_mutation_receipt();
+  void set_has_set_prim_api_schemas();
+  void set_has_set_prim_api_schemas_broadcast();
+  void set_has_set_prim_api_schemas_ack();
   inline bool has_message() const;
   inline void clear_has_message();
   friend class ::google::protobuf::internal::TcParser;
-  static const ::google::protobuf::internal::TcParseTable<4, 21,
-                                   16, 80,
+  static const ::google::protobuf::internal::TcParseTable<4, 24,
+                                   19, 88,
                                    2>
       _table_;
 
@@ -1862,6 +1929,9 @@ class BaseMessage final : public ::google::protobuf::Message
       ::google::protobuf::Message* PROTOBUF_NULLABLE set_prim_attributes_broadcast_;
       ::google::protobuf::Message* PROTOBUF_NULLABLE set_prim_attributes_ack_;
       ::google::protobuf::Message* PROTOBUF_NULLABLE mutation_receipt_;
+      ::google::protobuf::Message* PROTOBUF_NULLABLE set_prim_api_schemas_;
+      ::google::protobuf::Message* PROTOBUF_NULLABLE set_prim_api_schemas_broadcast_;
+      ::google::protobuf::Message* PROTOBUF_NULLABLE set_prim_api_schemas_ack_;
     } message_;
     ::uint32_t _oneof_case_[1];
     PROTOBUF_TSAN_DECLARE_MEMBER
@@ -4244,6 +4314,219 @@ inline ::idtxcore::MutationReceipt* PROTOBUF_NONNULL BaseMessage::mutable_mutati
     ABSL_ATTRIBUTE_LIFETIME_BOUND {
   ::idtxcore::MutationReceipt* _msg = _internal_mutable_mutation_receipt();
   // @@protoc_insertion_point(field_mutable:idtxcore.BaseMessage.mutation_receipt)
+  return _msg;
+}
+
+// .idtxcore.SetPrimApiSchemasRequest set_prim_api_schemas = 22;
+inline bool BaseMessage::has_set_prim_api_schemas() const {
+  return message_case() == kSetPrimApiSchemas;
+}
+inline bool BaseMessage::_internal_has_set_prim_api_schemas() const {
+  return message_case() == kSetPrimApiSchemas;
+}
+inline void BaseMessage::set_has_set_prim_api_schemas() {
+  _impl_._oneof_case_[0] = kSetPrimApiSchemas;
+}
+inline ::idtxcore::SetPrimApiSchemasRequest* PROTOBUF_NULLABLE BaseMessage::release_set_prim_api_schemas() {
+  // @@protoc_insertion_point(field_release:idtxcore.BaseMessage.set_prim_api_schemas)
+  if (message_case() == kSetPrimApiSchemas) {
+    clear_has_message();
+    auto* temp = reinterpret_cast<::idtxcore::SetPrimApiSchemasRequest*>(_impl_.message_.set_prim_api_schemas_);
+    if (GetArena() != nullptr) {
+      temp = ::google::protobuf::internal::DuplicateIfNonNull(temp);
+    }
+    _impl_.message_.set_prim_api_schemas_ = nullptr;
+    return temp;
+  } else {
+    return nullptr;
+  }
+}
+inline const ::idtxcore::SetPrimApiSchemasRequest& BaseMessage::_internal_set_prim_api_schemas() const {
+  return message_case() == kSetPrimApiSchemas ? static_cast<const ::idtxcore::SetPrimApiSchemasRequest&>(*reinterpret_cast<::idtxcore::SetPrimApiSchemasRequest*>(_impl_.message_.set_prim_api_schemas_))
+                     : reinterpret_cast<const ::idtxcore::SetPrimApiSchemasRequest&>(::idtxcore::_SetPrimApiSchemasRequest_default_instance_);
+}
+inline const ::idtxcore::SetPrimApiSchemasRequest& BaseMessage::set_prim_api_schemas() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.BaseMessage.set_prim_api_schemas)
+  return _internal_set_prim_api_schemas();
+}
+inline ::idtxcore::SetPrimApiSchemasRequest* PROTOBUF_NULLABLE BaseMessage::unsafe_arena_release_set_prim_api_schemas() {
+  // @@protoc_insertion_point(field_unsafe_arena_release:idtxcore.BaseMessage.set_prim_api_schemas)
+  if (message_case() == kSetPrimApiSchemas) {
+    clear_has_message();
+    auto* temp = reinterpret_cast<::idtxcore::SetPrimApiSchemasRequest*>(_impl_.message_.set_prim_api_schemas_);
+    _impl_.message_.set_prim_api_schemas_ = nullptr;
+    return temp;
+  } else {
+    return nullptr;
+  }
+}
+inline void BaseMessage::unsafe_arena_set_allocated_set_prim_api_schemas(
+    ::idtxcore::SetPrimApiSchemasRequest* PROTOBUF_NULLABLE value) {
+  // We rely on the oneof clear method to free the earlier contents
+  // of this oneof. We can directly use the pointer we're given to
+  // set the new value.
+  clear_message();
+  if (value) {
+    set_has_set_prim_api_schemas();
+    _impl_.message_.set_prim_api_schemas_ = reinterpret_cast<::google::protobuf::Message*>(value);
+  }
+  // @@protoc_insertion_point(field_unsafe_arena_set_allocated:idtxcore.BaseMessage.set_prim_api_schemas)
+}
+inline ::idtxcore::SetPrimApiSchemasRequest* PROTOBUF_NONNULL BaseMessage::_internal_mutable_set_prim_api_schemas() {
+  if (message_case() != kSetPrimApiSchemas) {
+    clear_message();
+    set_has_set_prim_api_schemas();
+    _impl_.message_.set_prim_api_schemas_ = reinterpret_cast<::google::protobuf::Message*>(
+        ::google::protobuf::Message::DefaultConstruct<::idtxcore::SetPrimApiSchemasRequest>(GetArena()));
+  }
+  return reinterpret_cast<::idtxcore::SetPrimApiSchemasRequest*>(_impl_.message_.set_prim_api_schemas_);
+}
+inline ::idtxcore::SetPrimApiSchemasRequest* PROTOBUF_NONNULL BaseMessage::mutable_set_prim_api_schemas()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  ::idtxcore::SetPrimApiSchemasRequest* _msg = _internal_mutable_set_prim_api_schemas();
+  // @@protoc_insertion_point(field_mutable:idtxcore.BaseMessage.set_prim_api_schemas)
+  return _msg;
+}
+
+// .idtxcore.SetPrimApiSchemasBroadcast set_prim_api_schemas_broadcast = 23;
+inline bool BaseMessage::has_set_prim_api_schemas_broadcast() const {
+  return message_case() == kSetPrimApiSchemasBroadcast;
+}
+inline bool BaseMessage::_internal_has_set_prim_api_schemas_broadcast() const {
+  return message_case() == kSetPrimApiSchemasBroadcast;
+}
+inline void BaseMessage::set_has_set_prim_api_schemas_broadcast() {
+  _impl_._oneof_case_[0] = kSetPrimApiSchemasBroadcast;
+}
+inline ::idtxcore::SetPrimApiSchemasBroadcast* PROTOBUF_NULLABLE BaseMessage::release_set_prim_api_schemas_broadcast() {
+  // @@protoc_insertion_point(field_release:idtxcore.BaseMessage.set_prim_api_schemas_broadcast)
+  if (message_case() == kSetPrimApiSchemasBroadcast) {
+    clear_has_message();
+    auto* temp = reinterpret_cast<::idtxcore::SetPrimApiSchemasBroadcast*>(_impl_.message_.set_prim_api_schemas_broadcast_);
+    if (GetArena() != nullptr) {
+      temp = ::google::protobuf::internal::DuplicateIfNonNull(temp);
+    }
+    _impl_.message_.set_prim_api_schemas_broadcast_ = nullptr;
+    return temp;
+  } else {
+    return nullptr;
+  }
+}
+inline const ::idtxcore::SetPrimApiSchemasBroadcast& BaseMessage::_internal_set_prim_api_schemas_broadcast() const {
+  return message_case() == kSetPrimApiSchemasBroadcast ? static_cast<const ::idtxcore::SetPrimApiSchemasBroadcast&>(*reinterpret_cast<::idtxcore::SetPrimApiSchemasBroadcast*>(_impl_.message_.set_prim_api_schemas_broadcast_))
+                     : reinterpret_cast<const ::idtxcore::SetPrimApiSchemasBroadcast&>(::idtxcore::_SetPrimApiSchemasBroadcast_default_instance_);
+}
+inline const ::idtxcore::SetPrimApiSchemasBroadcast& BaseMessage::set_prim_api_schemas_broadcast() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.BaseMessage.set_prim_api_schemas_broadcast)
+  return _internal_set_prim_api_schemas_broadcast();
+}
+inline ::idtxcore::SetPrimApiSchemasBroadcast* PROTOBUF_NULLABLE BaseMessage::unsafe_arena_release_set_prim_api_schemas_broadcast() {
+  // @@protoc_insertion_point(field_unsafe_arena_release:idtxcore.BaseMessage.set_prim_api_schemas_broadcast)
+  if (message_case() == kSetPrimApiSchemasBroadcast) {
+    clear_has_message();
+    auto* temp = reinterpret_cast<::idtxcore::SetPrimApiSchemasBroadcast*>(_impl_.message_.set_prim_api_schemas_broadcast_);
+    _impl_.message_.set_prim_api_schemas_broadcast_ = nullptr;
+    return temp;
+  } else {
+    return nullptr;
+  }
+}
+inline void BaseMessage::unsafe_arena_set_allocated_set_prim_api_schemas_broadcast(
+    ::idtxcore::SetPrimApiSchemasBroadcast* PROTOBUF_NULLABLE value) {
+  // We rely on the oneof clear method to free the earlier contents
+  // of this oneof. We can directly use the pointer we're given to
+  // set the new value.
+  clear_message();
+  if (value) {
+    set_has_set_prim_api_schemas_broadcast();
+    _impl_.message_.set_prim_api_schemas_broadcast_ = reinterpret_cast<::google::protobuf::Message*>(value);
+  }
+  // @@protoc_insertion_point(field_unsafe_arena_set_allocated:idtxcore.BaseMessage.set_prim_api_schemas_broadcast)
+}
+inline ::idtxcore::SetPrimApiSchemasBroadcast* PROTOBUF_NONNULL BaseMessage::_internal_mutable_set_prim_api_schemas_broadcast() {
+  if (message_case() != kSetPrimApiSchemasBroadcast) {
+    clear_message();
+    set_has_set_prim_api_schemas_broadcast();
+    _impl_.message_.set_prim_api_schemas_broadcast_ = reinterpret_cast<::google::protobuf::Message*>(
+        ::google::protobuf::Message::DefaultConstruct<::idtxcore::SetPrimApiSchemasBroadcast>(GetArena()));
+  }
+  return reinterpret_cast<::idtxcore::SetPrimApiSchemasBroadcast*>(_impl_.message_.set_prim_api_schemas_broadcast_);
+}
+inline ::idtxcore::SetPrimApiSchemasBroadcast* PROTOBUF_NONNULL BaseMessage::mutable_set_prim_api_schemas_broadcast()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  ::idtxcore::SetPrimApiSchemasBroadcast* _msg = _internal_mutable_set_prim_api_schemas_broadcast();
+  // @@protoc_insertion_point(field_mutable:idtxcore.BaseMessage.set_prim_api_schemas_broadcast)
+  return _msg;
+}
+
+// .idtxcore.SetPrimApiSchemasAck set_prim_api_schemas_ack = 24;
+inline bool BaseMessage::has_set_prim_api_schemas_ack() const {
+  return message_case() == kSetPrimApiSchemasAck;
+}
+inline bool BaseMessage::_internal_has_set_prim_api_schemas_ack() const {
+  return message_case() == kSetPrimApiSchemasAck;
+}
+inline void BaseMessage::set_has_set_prim_api_schemas_ack() {
+  _impl_._oneof_case_[0] = kSetPrimApiSchemasAck;
+}
+inline ::idtxcore::SetPrimApiSchemasAck* PROTOBUF_NULLABLE BaseMessage::release_set_prim_api_schemas_ack() {
+  // @@protoc_insertion_point(field_release:idtxcore.BaseMessage.set_prim_api_schemas_ack)
+  if (message_case() == kSetPrimApiSchemasAck) {
+    clear_has_message();
+    auto* temp = reinterpret_cast<::idtxcore::SetPrimApiSchemasAck*>(_impl_.message_.set_prim_api_schemas_ack_);
+    if (GetArena() != nullptr) {
+      temp = ::google::protobuf::internal::DuplicateIfNonNull(temp);
+    }
+    _impl_.message_.set_prim_api_schemas_ack_ = nullptr;
+    return temp;
+  } else {
+    return nullptr;
+  }
+}
+inline const ::idtxcore::SetPrimApiSchemasAck& BaseMessage::_internal_set_prim_api_schemas_ack() const {
+  return message_case() == kSetPrimApiSchemasAck ? static_cast<const ::idtxcore::SetPrimApiSchemasAck&>(*reinterpret_cast<::idtxcore::SetPrimApiSchemasAck*>(_impl_.message_.set_prim_api_schemas_ack_))
+                     : reinterpret_cast<const ::idtxcore::SetPrimApiSchemasAck&>(::idtxcore::_SetPrimApiSchemasAck_default_instance_);
+}
+inline const ::idtxcore::SetPrimApiSchemasAck& BaseMessage::set_prim_api_schemas_ack() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:idtxcore.BaseMessage.set_prim_api_schemas_ack)
+  return _internal_set_prim_api_schemas_ack();
+}
+inline ::idtxcore::SetPrimApiSchemasAck* PROTOBUF_NULLABLE BaseMessage::unsafe_arena_release_set_prim_api_schemas_ack() {
+  // @@protoc_insertion_point(field_unsafe_arena_release:idtxcore.BaseMessage.set_prim_api_schemas_ack)
+  if (message_case() == kSetPrimApiSchemasAck) {
+    clear_has_message();
+    auto* temp = reinterpret_cast<::idtxcore::SetPrimApiSchemasAck*>(_impl_.message_.set_prim_api_schemas_ack_);
+    _impl_.message_.set_prim_api_schemas_ack_ = nullptr;
+    return temp;
+  } else {
+    return nullptr;
+  }
+}
+inline void BaseMessage::unsafe_arena_set_allocated_set_prim_api_schemas_ack(
+    ::idtxcore::SetPrimApiSchemasAck* PROTOBUF_NULLABLE value) {
+  // We rely on the oneof clear method to free the earlier contents
+  // of this oneof. We can directly use the pointer we're given to
+  // set the new value.
+  clear_message();
+  if (value) {
+    set_has_set_prim_api_schemas_ack();
+    _impl_.message_.set_prim_api_schemas_ack_ = reinterpret_cast<::google::protobuf::Message*>(value);
+  }
+  // @@protoc_insertion_point(field_unsafe_arena_set_allocated:idtxcore.BaseMessage.set_prim_api_schemas_ack)
+}
+inline ::idtxcore::SetPrimApiSchemasAck* PROTOBUF_NONNULL BaseMessage::_internal_mutable_set_prim_api_schemas_ack() {
+  if (message_case() != kSetPrimApiSchemasAck) {
+    clear_message();
+    set_has_set_prim_api_schemas_ack();
+    _impl_.message_.set_prim_api_schemas_ack_ = reinterpret_cast<::google::protobuf::Message*>(
+        ::google::protobuf::Message::DefaultConstruct<::idtxcore::SetPrimApiSchemasAck>(GetArena()));
+  }
+  return reinterpret_cast<::idtxcore::SetPrimApiSchemasAck*>(_impl_.message_.set_prim_api_schemas_ack_);
+}
+inline ::idtxcore::SetPrimApiSchemasAck* PROTOBUF_NONNULL BaseMessage::mutable_set_prim_api_schemas_ack()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  ::idtxcore::SetPrimApiSchemasAck* _msg = _internal_mutable_set_prim_api_schemas_ack();
+  // @@protoc_insertion_point(field_mutable:idtxcore.BaseMessage.set_prim_api_schemas_ack)
   return _msg;
 }
 

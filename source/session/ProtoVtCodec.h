@@ -19,7 +19,7 @@
  * are GfMatrix4d), so the OWNING SdfValueTypeName — not the VtValue's held C++
  * type — must drive encoding; the caller supplies it and preserves the role.
  *
- * Numeric policy (v1, documented per plan §6.4):
+ * Numeric policy:
  *   - double components are narrowed to the target scalar (double/float/half).
  *   - A FINITE input that overflows the target float/half range is rejected
  *     (InvalidValue); it never silently becomes +/-inf.
@@ -68,7 +68,7 @@ class ProtoVtCodec
 {
     IDTX_LOG_CATEGORY("ProtoVtCodec")
 
-  public:
+public:
     /**
      * @brief Decode @p in into @p out as a value of @p effective_type.
      *
@@ -78,7 +78,8 @@ class ProtoVtCodec
      * @param out Receives the decoded VtValue (scalar T or VtArray<T>) on Ok.
      * @return Ok, UnsupportedType (no handler for this type), or InvalidValue.
      */
-    static DecodeStatus DecodeValue(const pxr::SdfValueTypeName& effective_type, const idtxcore::AttributeValue& in,
+    static DecodeStatus DecodeValue(const pxr::SdfValueTypeName& effective_type,
+                                    const idtxcore::AttributeValue& in,
                                     pxr::VtValue& out);
 
     /**
@@ -93,7 +94,8 @@ class ProtoVtCodec
      *         requires, or the type is unsupported. A handler accepted on
      *         decode always has a matching encoder.
      */
-    static bool EncodeValue(const pxr::SdfValueTypeName& effective_type, const pxr::VtValue& in,
+    static bool EncodeValue(const pxr::SdfValueTypeName& effective_type,
+                            const pxr::VtValue& in,
                             idtxcore::AttributeValue& out);
 };
 

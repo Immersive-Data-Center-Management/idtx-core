@@ -14,9 +14,13 @@
 #include <vector>
 
 #include <pxr/usd/sdf/layer.h>
+#include <pxr/usd/sdf/listOp.h>
 #include <pxr/usd/sdf/path.h>
 #include <pxr/usd/sdf/primSpec.h>
 #include <pxr/usd/sdf/zipFile.h>
+#include <pxr/usd/usd/prim.h>
+#include <pxr/usd/usd/primTypeInfo.h>
+#include <pxr/usd/usd/tokens.h>
 #include <pxr/usd/usdUtils/flattenLayerStack.h>
 
 #include "ReferencePathResolver.h"
@@ -98,6 +102,69 @@ void RemoveSoftDeletedPrims(const pxr::UsdStageRefPtr& stage, const pxr::SdfLaye
     }
 }
 
+// UsdUtilsFlattenLayerStack converts legacy "add" to "append" and drops
+// "reorder". Restore apiSchemas for prims edited by the session so committing
+// the newly supported operations preserves their effect. Keep exact list ops
+// whenever representable (in particular, a single opinion is copied verbatim).
+// Multiple non-explicit legacy opinions are not closed under composition; in
+// that case freeze only the composed, directly authored schema assignments.
+// GetAppliedSchemas() would also bake built-in/auto-applied schema expansions.
+bool PreserveApiSchemaListEdits(const pxr::UsdStageRefPtr& stage,
+                                const pxr::SdfLayerRefPtr& merged,
+                                std::string& error)
+{
+    const auto session_layer = stage->GetSessionLayer();
+    if (!session_layer) return true;
+    const auto layers = stage->GetLayerStack(); // strong to weak, including session
+    bool ok = true;
+    session_layer->Traverse(pxr::SdfPath::AbsoluteRootPath(), [&](const pxr::SdfPath& path)
+    {
+        if (!ok || !path.IsPrimPath()) return;
+        const auto session_spec = session_layer->GetPrimAtPath(path);
+        if (!session_spec || !session_spec->HasInfo(pxr::UsdTokens->apiSchemas)) return;
+        const auto dest = merged->GetPrimAtPath(path);
+        if (!dest) return; // already removed by a committed soft delete
+
+        pxr::SdfTokenListOp combined;
+        for (auto it = layers.rbegin(); it != layers.rend(); ++it)
+        {
+            const auto spec = (*it)->GetPrimAtPath(path);
+            if (!spec || !spec->HasInfo(pxr::UsdTokens->apiSchemas)) continue;
+            const auto value = spec->GetInfo(pxr::UsdTokens->apiSchemas);
+            if (!value.IsHolding<pxr::SdfTokenListOp>())
+            {
+                error = "Invalid apiSchemas metadata at " + path.GetString();
+                ok = false;
+                return;
+            }
+            const auto& stronger = value.UncheckedGet<pxr::SdfTokenListOp>();
+            if (!combined.HasKeys() || stronger.IsExplicit()) combined = stronger;
+            else if (!stronger.HasKeys()) continue;
+            else if (combined.IsExplicit())
+            {
+                auto items = combined.GetExplicitItems();
+                stronger.ApplyOperations(&items);
+                combined.SetExplicitItems(items);
+            }
+            else if (const auto composed = stronger.ApplyOperations(combined)) combined = *composed;
+            else
+            {
+                const auto prim = stage->GetPrimAtPath(path);
+                if (!prim)
+                {
+                    error = "Cannot resolve API-schema list edits at " + path.GetString();
+                    ok = false;
+                    return;
+                }
+                combined.SetExplicitItems(prim.GetPrimTypeInfo().GetAppliedAPISchemas());
+                break; // resolved across the whole prim stack, including stronger opinions
+            }
+        }
+        dest->SetInfo(pxr::UsdTokens->apiSchemas, pxr::VtValue(combined));
+    });
+    return ok;
+}
+
 } // namespace
 
 // Build the asset-path resolver passed to UsdUtilsFlattenLayerStack. USD's
@@ -166,6 +233,7 @@ bool StageCommitter::CommitFlat(const pxr::UsdStageRefPtr& stage, const std::str
     // Fold the session's soft deletes in: a prim marked active=false is removed
     // from the flattened layer so it does not survive into the committed file.
     RemoveSoftDeletedPrims(stage, merged);
+    if (!PreserveApiSchemaListEdits(stage, merged, out_error)) return false;
 
     // Write to a temp sibling first, then atomically rename over the original
     // so a failed/partial export can never truncate the source file. Preserve
@@ -208,6 +276,7 @@ bool StageCommitter::CommitUsdz(const pxr::UsdStageRefPtr& stage, const std::str
     }
 
     RemoveSoftDeletedPrims(stage, merged);
+    if (!PreserveApiSchemaListEdits(stage, merged, out_error)) return false;
 
     const fs::path dst(original_path);
     const fs::path tmpDir = dst.parent_path() / ("." + dst.stem().string() + "_idtx_commit_tmp");

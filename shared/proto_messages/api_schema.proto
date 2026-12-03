@@ -1,0 +1,86 @@
+syntax = "proto3";
+package idtxcore;
+
+// The six USD SdfTokenListOp buckets, including the legacy add/order buckets.
+enum ApiSchemaListOpType {
+  API_SCHEMA_LIST_OP_UNSPECIFIED = 0;
+  API_SCHEMA_LIST_OP_EXPLICIT    = 1;
+  API_SCHEMA_LIST_OP_ADDED       = 2;
+  API_SCHEMA_LIST_OP_PREPENDED   = 3;
+  API_SCHEMA_LIST_OP_APPENDED    = 4;
+  API_SCHEMA_LIST_OP_DELETED     = 5;
+  API_SCHEMA_LIST_OP_ORDERED     = 6;
+}
+
+// Author one apiSchemas list-op bucket on the session layer. This REPLACES
+// that bucket's items, retaining other buckets in the same mode. As in USD,
+// switching between explicit and non-explicit modes clears the previous mode.
+// Operations are processed in request order; schema order within a bucket is
+// preserved. An empty array intentionally clears the bucket (EXPLICIT []
+// blocks weaker assignments). A nonempty array with no valid schemas is
+// skipped, never treated as a request to clear.
+message ApiSchemaListOperation {
+  ApiSchemaListOpType type = 1;
+  // USD schema identifiers, e.g. "PhysicsRigidBodyAPI", "CollectionAPI:parts".
+  // Applying schemas uses the registry, including registered plugin schemas.
+  // DELETED/ORDERED also accept unregistered names to edit existing opinions.
+  repeated string schemas = 2;
+}
+
+message SetPrimApiSchemasRequest {
+  string session_id = 1;
+  string prim_path = 2;
+  repeated ApiSchemaListOperation operations = 3;
+}
+
+// Server -> ALL clients, including the initiator. Live frames carry ONLY the
+// successfully authored operations with failed schemas removed. Apply these
+// to the client's session layer in arrival order, using the bucket semantics
+// above. There is no transform-style base/staleness check.
+message SetPrimApiSchemasBroadcast {
+  string prim_path = 1;
+  repeated ApiSchemaListOperation operations = 2;
+  // Snapshot only: first reset the local apiSchemas list op to empty,
+  // non-explicit, then replay operations. This preserves authored list edits,
+  // including deletes, ordering and explicit-empty, rather than flattening
+  // GetAppliedSchemas(). Creation frames precede this; attribute/active frames
+  // follow it. All snapshot frames carry the snapshot's server_seq.
+  bool replace = 3;
+}
+
+enum ApiSchemaFailureReason {
+  API_SCHEMA_FAILURE_UNSPECIFIED      = 0;
+  API_SCHEMA_FAILURE_PRIM_NOT_FOUND   = 1;
+  API_SCHEMA_FAILURE_PRIM_NOT_EDITABLE = 2;
+  API_SCHEMA_FAILURE_INVALID_NAME     = 3;
+  API_SCHEMA_FAILURE_UNKNOWN_SCHEMA   = 4;
+  API_SCHEMA_FAILURE_NOT_APPLIED_SCHEMA = 5;
+  API_SCHEMA_FAILURE_INVALID_INSTANCE = 6;
+  API_SCHEMA_FAILURE_CANNOT_APPLY     = 7;
+  API_SCHEMA_FAILURE_INVALID_OPERATION = 8;
+  API_SCHEMA_FAILURE_NOT_AUTHORABLE   = 9;
+  API_SCHEMA_FAILURE_QUEUE_FULL       = 10;
+  API_SCHEMA_FAILURE_SESSION_CLOSING  = 11;
+  API_SCHEMA_FAILURE_REQUEST_TOO_LARGE = 12;
+  API_SCHEMA_FAILURE_DUPLICATE_SCHEMA = 13;
+  API_SCHEMA_FAILURE_PERMISSION_DENIED = 14;
+  API_SCHEMA_FAILURE_CONTENT_POLICY   = 15;
+}
+
+message ApiSchemaError {
+  string name = 1;
+  ApiSchemaFailureReason reason = 2;
+  string detail = 3;
+  uint32 operation_index = 4; // zero-based index in the request
+  // Unset for an operation-level failure of an empty array; name is then empty.
+  optional uint32 schema_index = 5;
+}
+
+// Server -> initiator only, after its broadcast. request_id correlates with
+// the request. Empty failed means full success (including an empty no-op).
+// Transport rejections fail every entry and carry server_seq 0. Otherwise the
+// ack carries the current seq; it advances once iff any operation was authored.
+message SetPrimApiSchemasAck {
+  string prim_path = 1;
+  repeated ApiSchemaError failed = 2;
+}

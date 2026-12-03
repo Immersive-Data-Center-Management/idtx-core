@@ -237,6 +237,31 @@ std::string BuildSetPrimAttributesRequest(const std::string& session_id,
     msg.SerializeToString(&out);
     return out;
 }
+
+idtxcore::ApiSchemaListOperation MakeApiSchemaListOperation(
+    idtxcore::ApiSchemaListOpType type, const std::vector<std::string>& schemas)
+{
+    idtxcore::ApiSchemaListOperation op;
+    op.set_type(type);
+    for (const auto& name : schemas) op.add_schemas(name);
+    return op;
+}
+
+std::string BuildSetPrimApiSchemasRequest(
+    const std::string& session_id, const std::string& prim_path,
+    const std::vector<idtxcore::ApiSchemaListOperation>& operations,
+    std::uint64_t request_id)
+{
+    idtxcore::BaseMessage msg;
+    msg.set_session_id(session_id);
+    msg.set_request_id(request_id);
+    auto* req = msg.mutable_set_prim_api_schemas();
+    req->set_session_id(session_id);
+    req->set_prim_path(prim_path);
+    for (const auto& op : operations) *req->add_operations() = op;
+    return msg.SerializeAsString();
+}
+
 std::optional<idtxcore::BaseMessage> WaitForMessage(
     WsTestClient& ws,
     std::chrono::milliseconds timeout,

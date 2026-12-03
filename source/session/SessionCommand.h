@@ -21,6 +21,7 @@
 #include <idtx/proto/transform.pb.h>
 #include <idtx/proto/prim.pb.h>
 #include <idtx/proto/attribute.pb.h>
+#include <idtx/proto/api_schema.pb.h>
 
 #include "FileWriteSlot.h"
 
@@ -202,7 +203,7 @@ struct SetPrimActiveCommand
  * authored subset to every client (including @c origin) under one server_seq,
  * and sends @c origin a SetPrimAttributesAck listing only the failures. Unlike
  * transforms there is no base_seq/staleness check: convergence comes from the
- * seq-stamped echo (plan D1/D2). The request is owned via a unique_ptr so the
+ * seq-stamped echo. The request is owned via a unique_ptr so the
  * command stays nothrow-movable as the mailbox requires.
  */
 struct SetPrimAttributesCommand
@@ -216,20 +217,40 @@ struct SetPrimAttributesCommand
     // Client-assigned id echoed back in the Ack (0 if the client sent none).
     std::uint64_t request_id{};
 
-    std::chrono::steady_clock::time_point received_at{std::chrono::steady_clock::now()};
+    std::chrono::steady_clock::time_point received_at{
+        std::chrono::steady_clock::now()};
 
-    SetPrimAttributesCommand(std::unique_ptr<const idtxcore::SetPrimAttributesRequest> r, ConnectionId o,
-                             std::uint64_t id) noexcept
-        : request(std::move(r)),
-          origin(o),
-          request_id(id)
-    {
-    }
+    SetPrimAttributesCommand(std::unique_ptr<const idtxcore::SetPrimAttributesRequest> r,
+                             ConnectionId o, std::uint64_t id) noexcept
+        : request(std::move(r)), origin(o), request_id(id) {}
     SetPrimAttributesCommand(SetPrimAttributesCommand&&) noexcept = default;
     SetPrimAttributesCommand& operator=(SetPrimAttributesCommand&&) noexcept = default;
     SetPrimAttributesCommand(const SetPrimAttributesCommand&) = delete;
     SetPrimAttributesCommand& operator=(const SetPrimAttributesCommand&) = delete;
     ~SetPrimAttributesCommand() noexcept = default;
+};
+
+/**
+ * @brief Author apiSchemas list-edit buckets on one prim with per-schema
+ *        partial success, an echo to every client and a failures-only Ack.
+ *
+ * Like attributes, these edits run in command order without a transform base
+ * check. The request is owned so the mailbox command stays nothrow-movable.
+ */
+struct SetPrimApiSchemasCommand
+{
+    std::unique_ptr<const idtxcore::SetPrimApiSchemasRequest> request;
+    ConnectionId origin{};
+    std::uint64_t request_id{};
+
+    SetPrimApiSchemasCommand(std::unique_ptr<const idtxcore::SetPrimApiSchemasRequest> r,
+                            ConnectionId o, std::uint64_t id) noexcept
+        : request(std::move(r)), origin(o), request_id(id) {}
+    SetPrimApiSchemasCommand(SetPrimApiSchemasCommand&&) noexcept = default;
+    SetPrimApiSchemasCommand& operator=(SetPrimApiSchemasCommand&&) noexcept = default;
+    SetPrimApiSchemasCommand(const SetPrimApiSchemasCommand&) = delete;
+    SetPrimApiSchemasCommand& operator=(const SetPrimApiSchemasCommand&) = delete;
+    ~SetPrimApiSchemasCommand() noexcept = default;
 };
 
 /**
@@ -289,8 +310,16 @@ struct CorrectionCommand
     std::shared_ptr<PendingCorrection> request;
 };
 
-using SessionCommand = std::variant<TransformCommand, SnapshotCommand, CreatePrimCommand, SetPrimActiveCommand,
-                                    SetPrimAttributesCommand, CommitCommand, FlushCommand, CorrectionCommand>;
+using SessionCommand = std::variant<
+    TransformCommand,
+    SnapshotCommand,
+    CreatePrimCommand,
+    SetPrimActiveCommand,
+    SetPrimAttributesCommand,
+    SetPrimApiSchemasCommand,
+    CommitCommand,
+    FlushCommand,
+    CorrectionCommand>;
 
 static_assert(std::is_nothrow_move_constructible_v<SessionCommand>);
 static_assert(std::is_nothrow_destructible_v<SessionCommand>);

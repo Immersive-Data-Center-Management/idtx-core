@@ -150,7 +150,17 @@ void StageNoticeListener::OnObjectsChanged(const pxr::UsdNotice::ObjectsChanged&
     // setting_active above.
     if (own_command && context.setting_attributes)
     {
-        IDTX_LOG(IDTX_DEBUG, "Ignoring stage notice in session {}: attributes broadcast explicitly.", session->id);
+        IDTX_LOG(IDTX_DEBUG,
+                 "Ignoring stage notice in session {}: attributes broadcast explicitly.",
+                 session->id);
+        return;
+    }
+
+    if (own_command && context.setting_api_schemas)
+    {
+        IDTX_LOG(IDTX_DEBUG,
+                 "Ignoring stage notice in session {}: API schemas broadcast explicitly.",
+                 session->id);
         return;
     }
 

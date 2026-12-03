@@ -3,7 +3,6 @@
 // Stage-level unit tests of AttributeDispatcher::Author / ReadAuthoredAttribute
 // and the ProtoVtCodec round trips they rely on. These use in-memory UsdStages
 // (no server, no files) and author into the session layer, as a session does.
-// They pin the acceptance criteria in plan §§2, 4.1, 6.2.
 
 #include "thirdparty/doctest/doctest.h"
 

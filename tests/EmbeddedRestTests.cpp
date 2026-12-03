@@ -121,6 +121,10 @@ TEST_CASE("stage creation is durable idempotent and enforces raw file ACLs")
 TEST_CASE("embedded REST enforces explicit mode stage ACLs and membership negotiation")
 {
     Fixture fixture;
+    const auto protocol=fixture.controller->GetProtocol(crow::request{},fixture.owner);
+    REQUIRE(protocol.code==200);
+    CHECK(json::parse(protocol.body).at("creation_initial_values").at("fields")==
+          json::array({"local_transform","attributes"}));
     auto created=fixture.CreateStage();
     REQUIRE(created.code==201);
     const auto stage=json::parse(created.body);

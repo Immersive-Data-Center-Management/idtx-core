@@ -8,6 +8,7 @@
 #include <pxr/usd/usd/prim.h>
 #include "session/SessionManager.h"
 #include "session/EmbeddedContent.h"
+#include "support/ProtoHelpers.h"
 #include "utils/Uuid.h"
 
 namespace {
@@ -115,7 +116,13 @@ TEST_CASE("embedded attributes retain typed partial results and snapshot epoch")
     auto* script=request.add_attributes(); script->set_name("script:source"); script->set_type_name("string"); script->mutable_value()->add_strings("untrusted");
     f.manager->SubmitSetPrimAttributesCommand(f.session->id,request,1,1); f.Wait();
     REQUIRE(f.socket.messages.size()==2);
-    CHECK(f.socket.messages[0].set_prim_attributes_broadcast().attributes_size()==1);
+    const auto& attributes=f.socket.messages[0].set_prim_attributes_broadcast().attributes();
+    REQUIRE(attributes.size()==2);
+    CHECK(attributes[0].name()=="size");
+    CHECK(attributes[1].name()=="extent");
+    REQUIRE(attributes[1].value().doubles_size()==6);
+    CHECK(attributes[1].value().doubles(0)==doctest::Approx(-2));
+    CHECK(attributes[1].value().doubles(5)==doctest::Approx(2));
     const auto& ack=f.socket.messages[1].set_prim_attributes_ack();
     REQUIRE(ack.failed_size()==1);
     CHECK(ack.failed(0).reason()==idtxcore::ATTRIBUTE_FAILURE_CONTENT_POLICY);
@@ -126,6 +133,138 @@ TEST_CASE("embedded attributes retain typed partial results and snapshot epoch")
     CHECK(f.socket.messages.back().snapshot_complete().epoch()==f.session->epoch);
     CHECK_FALSE(f.socket.messages.back().snapshot_complete().base_revision().empty());
     CHECK(f.socket.messages.back().request_id()==3);
+}
+
+TEST_CASE("embedded initial attributes obey the content policy and creation stays atomic")
+{
+    for (const auto mode : {idtx::dto::SessionMode::CollaborativeEdit,
+                            idtx::dto::SessionMode::CollaborativeRuntime})
+    {
+        CAPTURE(mode);
+        EmbeddedFixture f(mode);
+        const std::vector<idtxcore::PrimAttribute> invalid = {
+            idtx::tests::MakeStringAttr("script:source", "string", {"untrusted"}),
+            idtx::tests::MakeStringAttr("length", "asset", {"./world.usda"}),
+            idtx::tests::MakeStringAttr("radius", "string", {"large"}),
+        };
+        std::uint64_t id = 0;
+        for (const auto& attribute : invalid)
+        {
+            CAPTURE(attribute.name());
+            auto request = f.CreateRequest();
+            *request.add_attributes() = idtx::tests::MakeDoubleAttr(
+                "primvars:displayColor", "color3f", {0, 1, 0}, true);
+            *request.add_attributes() = attribute;
+            REQUIRE(f.manager->SubmitCreatePrimCommand(f.session->id, request, 1, ++id) ==
+                    idtx::session::SessionManager::SubmitStatus::Accepted);
+            f.Wait();
+            REQUIRE(f.socket.messages.size() == id); // just one failure Ack, no creation echo
+            const auto& response = f.socket.messages.back();
+            REQUIRE(response.has_ack());
+            CHECK_FALSE(response.ack().ok());
+            CHECK(response.ack().error() == "invalid_attribute");
+            CHECK(response.request_id() == id);
+            CHECK(response.origin_membership_id() == f.member_id);
+            CHECK(response.epoch() == f.session->epoch);
+            CHECK(f.session->stage->GetSessionLayer()->IsEmpty());
+            CHECK_FALSE(f.session->stage->GetPrimAtPath(pxr::SdfPath("/World/Sphere")));
+            CHECK(f.session->server_seq.load() == 0);
+            CHECK_FALSE(f.session->dirty.load());
+        }
+
+        auto request = f.CreateRequest();
+        *request.add_attributes() = idtx::tests::MakeDoubleAttr("radius", "double", {2});
+        const auto before = f.socket.messages.size();
+        REQUIRE(f.manager->SubmitCreatePrimCommand(f.session->id, request, 1, ++id) ==
+                idtx::session::SessionManager::SubmitStatus::Accepted);
+        f.Wait();
+        REQUIRE(f.socket.messages.size() == before + 2);
+        const auto created = f.socket.messages[before];
+        REQUIRE(created.has_create_prim_broadcast());
+        CHECK(created.create_prim_broadcast().radius() == doctest::Approx(2));
+        REQUIRE(created.create_prim_broadcast().attributes_size() == 2);
+        CHECK(created.create_prim_broadcast().attributes(0).name() == "radius");
+        CHECK(created.create_prim_broadcast().attributes(1).name() == "extent");
+        CHECK(f.socket.messages.back().ack().ok());
+        CHECK(f.session->server_seq.load() == 1);
+
+        f.manager->SubmitCreatePrimCommand(f.session->id, request, 1, id);
+        f.Wait();
+        REQUIRE(f.socket.messages.back().has_mutation_receipt());
+        const auto& receipt = f.socket.messages.back().mutation_receipt();
+        REQUIRE(receipt.canonical_frames_size() == 2);
+        CHECK(receipt.canonical_frames(0) == created.SerializeAsString());
+        CHECK(f.session->server_seq.load() == 1);
+        CHECK_FALSE(f.session->stage->GetPrimAtPath(pxr::SdfPath("/World/Sphere_1")));
+    }
+}
+
+TEST_CASE("embedded schema commands enforce profile permissions and queued revocation")
+{
+    for (const auto mode : {idtx::dto::SessionMode::CollaborativeEdit,
+                            idtx::dto::SessionMode::CollaborativeRuntime})
+    {
+        CAPTURE(mode);
+        EmbeddedFixture f(mode);
+        idtxcore::SetPrimApiSchemasRequest request;
+        request.set_prim_path("/World/Cube");
+        *request.add_operations() = idtx::tests::MakeApiSchemaListOperation(
+            idtxcore::API_SCHEMA_LIST_OP_PREPENDED, {"MotionAPI"});
+        *request.add_operations() = idtx::tests::MakeApiSchemaListOperation(
+            idtxcore::API_SCHEMA_LIST_OP_EXPLICIT, {});
+
+        const auto check_rejection = [&](idtxcore::ApiSchemaFailureReason reason,
+                                          const std::string& detail, const std::string& member) {
+            const auto before = f.socket.messages.size();
+            REQUIRE(f.manager->SubmitSetPrimApiSchemasCommand(f.session->id, request, 1, 1) ==
+                    idtx::session::SessionManager::SubmitStatus::Accepted);
+            f.Wait();
+            REQUIRE(f.socket.messages.size() == before + 1);
+            const auto& response = f.socket.messages.back();
+            REQUIRE(response.has_set_prim_api_schemas_ack());
+            CHECK(response.request_id() == 1);
+            CHECK(response.origin_membership_id() == member);
+            CHECK(response.epoch() == f.session->epoch);
+            CHECK(response.server_seq() == 0);
+            const auto& ack = response.set_prim_api_schemas_ack();
+            REQUIRE(ack.failed_size() == 2);
+            for (const auto& error : ack.failed())
+            {
+                CHECK(error.reason() == reason);
+                CHECK(error.detail() == detail);
+            }
+            CHECK(ack.failed(0).operation_index() == 0);
+            CHECK(ack.failed(0).has_schema_index());
+            CHECK(ack.failed(1).operation_index() == 1);
+            CHECK_FALSE(ack.failed(1).has_schema_index());
+            CHECK(f.session->stage->GetSessionLayer()->IsEmpty());
+            CHECK(f.session->server_seq.load() == 0);
+            CHECK_FALSE(f.session->dirty.load());
+        };
+        check_rejection(idtxcore::API_SCHEMA_FAILURE_CONTENT_POLICY, "operation_not_allowed", f.member_id);
+
+        std::string error;
+        const auto reader = f.session->collaboration->Join(
+            "reader", idtx::session::CollaborationContract::Now() + 60, mode, {}, "observer", error);
+        REQUIRE(reader);
+        f.session->collaboration->Unbind(1);
+        REQUIRE(f.session->collaboration->Bind(1, reader->id, "reader", reader->expires_at, error));
+        check_rejection(idtxcore::API_SCHEMA_FAILURE_PERMISSION_DENIED, "permission_denied", reader->id);
+
+        f.session->collaboration->Unbind(1);
+        REQUIRE(f.session->collaboration->Bind(
+            1, f.member_id, "alice", idtx::session::CollaborationContract::Now() + 60, error));
+        const auto before = f.socket.messages.size();
+        f.session->commands->Pause();
+        f.manager->SubmitSetPrimApiSchemasCommand(f.session->id, request, 1, 2);
+        const bool revoked = f.session->collaboration->Revoke(f.member_id);
+        f.session->commands->Resume();
+        f.Wait();
+        CHECK(revoked);
+        CHECK(f.socket.messages.size() == before);
+        CHECK(f.session->stage->GetSessionLayer()->IsEmpty());
+        CHECK(f.session->server_seq.load() == 0);
+    }
 }
 
 TEST_CASE("embedded content eligibility rejects external composition before stage open") {

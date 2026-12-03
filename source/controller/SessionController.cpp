@@ -273,7 +273,7 @@ crow::response SessionController::GetProtocol(const crow::request& req, const Pr
         {"embedded_modes", {"collaborative_edit", "collaborative_runtime"}},
         {"common_features", Contract::CommonFeatures()},
         {"operations", {"create", "transform", "active", "attributes", "snapshot"}},
-        {"creation_initial_values", {{"fields", {"local_transform"}}, {"atomic", true}}},
+        {"creation_initial_values", {{"fields", {"local_transform", "attributes"}}, {"atomic", true}}},
         {"result_correlation", {"request_id", "origin_membership_id", "canonical_origin_echo", "mutation_receipt"}},
         {"typed_values",
          {{"encoding", "PrimAttribute.type_name plus typed lanes and is_array"},

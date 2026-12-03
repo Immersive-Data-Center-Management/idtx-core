@@ -15,6 +15,7 @@
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/editTarget.h>
 #include <pxr/usd/usd/timeCode.h>
+#include <pxr/usd/usd/tokens.h>
 #include <pxr/usd/usdGeom/xformable.h>
 #include <pxr/usd/usdGeom/xformCommonAPI.h>
 #include <pxr/usd/sdf/changeBlock.h>
@@ -35,6 +36,7 @@
 
 #include "concurrency/SharedLayerLock.h"
 #include "concurrency/WorkerExecutor.h"
+#include "ApiSchemaDispatcher.h"
 #include "AttributeDispatcher.h"
 #include "AuthoringContext.h"
 #include "EmbeddedContent.h"
@@ -74,7 +76,8 @@ std::string CorrelatedPayload(Session& session, const std::string& payload, Conn
     auto result = msg.SerializeAsString();
     if (retain && member && request_id)
         session.operation_evidence.Record(member->id, request_id, result,
-                                          msg.has_ack() || msg.has_set_prim_attributes_ack());
+                                          msg.has_ack() || msg.has_set_prim_attributes_ack() ||
+                                              msg.has_set_prim_api_schemas_ack());
     return result;
 }
 
@@ -220,6 +223,8 @@ std::string SerializeCreatePrimBroadcast(const Session& session, const std::stri
         bcast->set_ref_type(prim.ref_type);
         bcast->set_reference_path(prim.reference_path);
     }
+    for (const auto& attribute : prim.attributes)
+        *bcast->add_attributes() = attribute;
 
     if (transform_src && prim.has_transform)
     {
@@ -290,16 +295,16 @@ SessionManager::SubmitStatus ToSubmitStatus(const CommandAdmissionStatus status)
 }
 
 // ---------------------------------------------------------------------------
-// Attribute-batch helpers (plan §§2.5, 3.2, 3.3)
+// Attribute-batch helpers
 // ---------------------------------------------------------------------------
 
-// Admission budgets. These are v1 defaults; exact production limits are a
-// deployment decision (plan §6.4). The command scheduler is bounded by command
+// Admission budgets. These are defaults; exact production limits are a
+// deployment decision. The command scheduler is bounded by command
 // COUNT, not payload bytes, so these guard against a single oversized request.
-constexpr int kMaxAttributesPerRequest = 1024;
-constexpr std::size_t kMaxRequestBytes = 8u * 1024 * 1024;     // 8 MiB
-constexpr std::size_t kMaxTotalComponents = 1u << 22;          // ~4M lane entries
-constexpr std::size_t kMaxTotalStringBytes = 4u * 1024 * 1024; // 4 MiB
+constexpr int         kMaxAttributesPerRequest = 1024;
+constexpr std::size_t kMaxRequestBytes         = 8u * 1024 * 1024;  // 8 MiB
+constexpr std::size_t kMaxTotalComponents      = 1u << 22;          // ~4M lane entries
+constexpr std::size_t kMaxTotalStringBytes     = 4u * 1024 * 1024;  // 4 MiB
 
 bool AttributeRequestExceedsBudget(const idtxcore::SetPrimAttributesRequest& req)
 {
@@ -307,14 +312,13 @@ bool AttributeRequestExceedsBudget(const idtxcore::SetPrimAttributesRequest& req
     if (req.ByteSizeLong() > kMaxRequestBytes) return true;
     std::size_t comps = 0;
     std::size_t strbytes = 0;
-    for (const auto& a: req.attributes())
+    for (const auto& a : req.attributes())
     {
         if (!a.has_value()) continue;
         const auto& v = a.value();
-        comps += static_cast<std::size_t>(v.doubles_size()) + v.ints_size() + v.uints_size() + v.bools_size() +
-                 v.strings_size();
-        for (const auto& s: v.strings())
-            strbytes += s.size();
+        comps += static_cast<std::size_t>(v.doubles_size()) + v.ints_size()
+               + v.uints_size() + v.bools_size() + v.strings_size();
+        for (const auto& s : v.strings()) strbytes += s.size();
     }
     return comps > kMaxTotalComponents || strbytes > kMaxTotalStringBytes;
 }
@@ -332,19 +336,41 @@ AttributeAssetContext BuildAssetContext(const Session& session, const std::strin
     return ctx;
 }
 
+// An edit of a gprim's dimensions or axis also re-authors its extent, unless
+// the request's own extent was authored, so the stored bounds follow the shape.
+// The extent joins the authored subset, and so the broadcast.
+void AppendComputedExtent(const pxr::UsdStageRefPtr& stage,
+                          const idtxcore::SetPrimAttributesRequest& req,
+                          const AttributeAssetContext& assets,
+                          AttributeDispatcher::AuthoringResult& result)
+{
+    bool dimensions = false;
+    for (const auto& r : result.attributes)
+    {
+        if (r.ok && r.name == "extent") return;
+        dimensions = dimensions || (r.ok && AttributeDispatcher::AffectsExtent(r.name));
+    }
+    if (!dimensions) return;
+    AttributeDispatcher::AttributeResult extent;
+    if (AttributeDispatcher::AuthorComputedExtent(
+            stage->GetPrimAtPath(pxr::SdfPath(req.prim_path())), assets, extent))
+        result.attributes.push_back(std::move(extent));
+}
+
 // Build a serialized BaseMessage(set_prim_attributes_broadcast) from the
 // pre-encoded wire values of the successfully authored attributes, preserving
 // role and array-ness (no type inference after authoring).
-std::string SerializeSetPrimAttributesBroadcast(const Session& session, const std::string& prim_path,
-                                                const std::vector<AttributeDispatcher::AttributeResult>& authored,
-                                                std::uint64_t server_seq)
+std::string SerializeSetPrimAttributesBroadcast(
+    const Session& session, const std::string& prim_path,
+    const std::vector<AttributeDispatcher::AttributeResult>& authored,
+    std::uint64_t server_seq)
 {
     idtxcore::BaseMessage msg;
     msg.set_session_id(session.id);
     msg.set_server_seq(server_seq);
     auto* bcast = msg.mutable_set_prim_attributes_broadcast();
     bcast->set_prim_path(prim_path);
-    for (const auto& r: authored)
+    for (const auto& r : authored)
     {
         if (!r.ok) continue;
         *bcast->add_attributes() = r.wire;
@@ -355,25 +381,24 @@ std::string SerializeSetPrimAttributesBroadcast(const Session& session, const st
 }
 
 // Snapshot overload: the authored attributes are already PrimAttribute values.
-std::string SerializeSetPrimAttributesBroadcast(const Session& session, const std::string& prim_path,
-                                                const std::vector<idtxcore::PrimAttribute>& attrs,
-                                                std::uint64_t server_seq)
+std::string SerializeSetPrimAttributesBroadcast(
+    const Session& session, const std::string& prim_path,
+    const std::vector<idtxcore::PrimAttribute>& attrs, std::uint64_t server_seq)
 {
     idtxcore::BaseMessage msg;
     msg.set_session_id(session.id);
     msg.set_server_seq(server_seq);
     auto* bcast = msg.mutable_set_prim_attributes_broadcast();
     bcast->set_prim_path(prim_path);
-    for (const auto& a: attrs)
-        *bcast->add_attributes() = a;
+    for (const auto& a : attrs) *bcast->add_attributes() = a;
     std::string payload;
     msg.SerializeToString(&payload);
     return payload;
 }
 
-std::string SerializeSetPrimAttributesAck(const Session& session, std::uint64_t request_id, std::uint64_t server_seq,
-                                          const std::string& prim_path,
-                                          const std::vector<idtxcore::AttributeError>& failed)
+std::string SerializeSetPrimAttributesAck(
+    const Session& session, std::uint64_t request_id, std::uint64_t server_seq,
+    const std::string& prim_path, const std::vector<idtxcore::AttributeError>& failed)
 {
     idtxcore::BaseMessage msg;
     msg.set_session_id(session.id);
@@ -381,18 +406,18 @@ std::string SerializeSetPrimAttributesAck(const Session& session, std::uint64_t 
     msg.set_server_seq(server_seq);
     auto* ack = msg.mutable_set_prim_attributes_ack();
     ack->set_prim_path(prim_path);
-    for (const auto& e: failed)
-        *ack->add_failed() = e;
+    for (const auto& e : failed) *ack->add_failed() = e;
     std::string payload;
     msg.SerializeToString(&payload);
     return payload;
 }
 
 // Collect the failed entries of an authoring result into wire AttributeErrors.
-std::vector<idtxcore::AttributeError> FailuresOf(const AttributeDispatcher::AuthoringResult& result)
+std::vector<idtxcore::AttributeError> FailuresOf(
+    const AttributeDispatcher::AuthoringResult& result)
 {
     std::vector<idtxcore::AttributeError> failed;
-    for (const auto& r: result.attributes)
+    for (const auto& r : result.attributes)
     {
         if (r.ok) continue;
         idtxcore::AttributeError e;
@@ -406,12 +431,12 @@ std::vector<idtxcore::AttributeError> FailuresOf(const AttributeDispatcher::Auth
 
 // Mark every attribute of a request failed with one reason (prim-level or
 // transport rejection), using the request's attribute names.
-std::vector<idtxcore::AttributeError> AllFailed(const idtxcore::SetPrimAttributesRequest& req,
-                                                idtxcore::AttributeFailureReason reason)
+std::vector<idtxcore::AttributeError> AllFailed(
+    const idtxcore::SetPrimAttributesRequest& req, idtxcore::AttributeFailureReason reason)
 {
     std::vector<idtxcore::AttributeError> failed;
     failed.reserve(req.attributes_size());
-    for (const auto& a: req.attributes())
+    for (const auto& a : req.attributes())
     {
         idtxcore::AttributeError e;
         e.set_name(a.name());
@@ -420,6 +445,40 @@ std::vector<idtxcore::AttributeError> AllFailed(const idtxcore::SetPrimAttribute
     }
     return failed;
 }
+
+// API-schema batches have the same bounded admission and ordered echo model
+// as attributes, but author list-edit metadata rather than attribute defaults.
+bool ApiSchemaRequestExceedsBudget(const idtxcore::SetPrimApiSchemasRequest& req)
+{
+    constexpr int kMaxOperations = 1024;
+    constexpr std::size_t kMaxSchemas = 1024;
+    if (req.operations_size() > kMaxOperations || req.ByteSizeLong() > kMaxRequestBytes) return true;
+    std::size_t count = 0;
+    for (const auto& op : req.operations())
+    {
+        count += op.schemas_size();
+        if (count > kMaxSchemas) return true;
+    }
+    return false;
+}
+
+std::string SerializeSetPrimApiSchemasBroadcast(
+    const Session& session, const std::string& prim_path,
+    const std::vector<idtxcore::ApiSchemaListOperation>& operations,
+    std::uint64_t seq, bool replace = false)
+{
+    idtxcore::BaseMessage msg;
+    msg.set_session_id(session.id);
+    msg.set_server_seq(seq);
+    auto* broadcast = msg.mutable_set_prim_api_schemas_broadcast();
+    broadcast->set_prim_path(prim_path);
+    broadcast->set_replace(replace);
+    for (const auto& op : operations) *broadcast->add_operations() = op;
+    std::string payload;
+    if (!msg.SerializeToString(&payload)) return {};
+    return payload;
+}
+
 
 /// True if the prim at @p path, which the session's own layer has specs for,
 /// is no longer part of @p stage because the file defining it no longer does,
@@ -1415,7 +1474,9 @@ SessionManager::SubmitStatus SessionManager::SubmitSetPrimActiveCommand(const st
 }
 
 SessionManager::SubmitStatus SessionManager::SubmitSetPrimAttributesCommand(
-    const std::string& session_id, const idtxcore::SetPrimAttributesRequest& request, ConnectionId origin,
+    const std::string& session_id,
+    const idtxcore::SetPrimAttributesRequest& request,
+    ConnectionId origin,
     std::uint64_t request_id) const
 {
     auto session = Get(session_id);
@@ -1425,23 +1486,38 @@ SessionManager::SubmitStatus SessionManager::SubmitSetPrimAttributesCommand(
         return SubmitStatus::UnknownSession;
     }
 
-    // Budget check BEFORE copying/queuing (plan §3.2): the scheduler is bounded
+    // Budget check BEFORE copying/queuing: the scheduler is bounded
     // by command count, not payload bytes.
     if (AttributeRequestExceedsBudget(request))
     {
-        IDTX_LOG(IDTX_WARN, "Session {}: attribute request exceeds admission budget; rejecting.", session_id);
+        IDTX_LOG(IDTX_WARN,
+                 "Session {}: attribute request exceeds admission budget; rejecting.", session_id);
         return SubmitStatus::RequestTooLarge;
     }
 
-    SetPrimAttributesCommand command(std::make_unique<const idtxcore::SetPrimAttributesRequest>(request), origin,
-                                     request_id);
+    SetPrimAttributesCommand command(
+        std::make_unique<const idtxcore::SetPrimAttributesRequest>(request), origin, request_id);
 
     const auto status = Submit(*session, std::move(command));
     if (status == SubmitStatus::QueueFull)
     {
-        IDTX_LOG(IDTX_WARN, "Session {} command queue is full; rejecting attribute batch.", session_id);
+        IDTX_LOG(IDTX_WARN, "Session {} command queue is full; rejecting attribute batch.",
+                 session_id);
     }
     return status;
+}
+
+SessionManager::SubmitStatus SessionManager::SubmitSetPrimApiSchemasCommand(
+    const std::string& session_id,
+    const idtxcore::SetPrimApiSchemasRequest& request,
+    ConnectionId origin,
+    std::uint64_t request_id) const
+{
+    auto session = Get(session_id);
+    if (!session) return SubmitStatus::UnknownSession;
+    if (ApiSchemaRequestExceedsBudget(request)) return SubmitStatus::RequestTooLarge;
+    return Submit(*session, SetPrimApiSchemasCommand(
+        std::make_unique<const idtxcore::SetPrimApiSchemasRequest>(request), origin, request_id));
 }
 
 // ---------------------------------------------------------------------------
@@ -1494,7 +1570,8 @@ void SessionManager::ProcessCommand(Session& session, SessionCommand&& command)
             [&](auto& cmd) {
                 using T = std::decay_t<decltype(cmd)>;
                 if constexpr (std::is_same_v<T, TransformCommand> || std::is_same_v<T, CreatePrimCommand> ||
-                              std::is_same_v<T, SetPrimActiveCommand> || std::is_same_v<T, SetPrimAttributesCommand>)
+                              std::is_same_v<T, SetPrimActiveCommand> || std::is_same_v<T, SetPrimAttributesCommand> ||
+                              std::is_same_v<T, SetPrimApiSchemasCommand>)
                 {
                     context.origin = cmd.origin;
                     context.request_id = cmd.request_id;
@@ -1520,7 +1597,7 @@ void SessionManager::ProcessCommand(Session& session, SessionCommand&& command)
                     }
                     else
                     {
-                        operation = "attributes";
+                        operation = std::is_same_v<T, SetPrimApiSchemasCommand> ? "api_schemas" : "attributes";
                         path = cmd.request->prim_path();
                         fingerprint = operation + cmd.request->SerializeAsString();
                     }
@@ -1529,8 +1606,16 @@ void SessionManager::ProcessCommand(Session& session, SessionCommand&& command)
                             SendSetPrimAttributesAck(
                                 session, cmd.origin, cmd.request_id, path, session.server_seq.load(),
                                 AllFailed(*cmd.request, error == "permission_denied"
-                                                            ? idtxcore::ATTRIBUTE_FAILURE_PERMISSION_DENIED
-                                                            : idtxcore::ATTRIBUTE_FAILURE_CONTENT_POLICY));
+                                                             ? idtxcore::ATTRIBUTE_FAILURE_PERMISSION_DENIED
+                                                             : idtxcore::ATTRIBUTE_FAILURE_CONTENT_POLICY));
+                        else if constexpr (std::is_same_v<T, SetPrimApiSchemasCommand>)
+                            SendSetPrimApiSchemasAck(
+                                session, cmd.origin, cmd.request_id, path, session.server_seq.load(),
+                                ApiSchemaDispatcher::AllFailed(
+                                    *cmd.request, error == "permission_denied"
+                                                      ? idtxcore::API_SCHEMA_FAILURE_PERMISSION_DENIED
+                                                      : idtxcore::API_SCHEMA_FAILURE_CONTENT_POLICY,
+                                    error));
                         else
                             SendAck(session, cmd.origin, cmd.request_id, false, error.c_str());
                         execute = false;
@@ -1596,6 +1681,17 @@ void SessionManager::ProcessCommand(Session& session, SessionCommand&& command)
                         {
                             reject("invalid_value");
                             return;
+                        }
+                        // Initial attributes are atomic with the creation and
+                        // obey the same data profile as later attribute edits.
+                        for (const auto& attribute: cmd.request->attributes())
+                        {
+                            if (!session.collaboration->PropertyAllowed(attribute.name()) ||
+                                attribute.type_name() == "asset")
+                            {
+                                reject("invalid_attribute");
+                                return;
+                            }
                         }
                         std::set<pxr::SdfPath> paths;
                         for (const auto& layer: {session.stage->GetRootLayer(), session.stage->GetSessionLayer()})
@@ -1734,7 +1830,8 @@ void SessionManager::HandleCommand(Session& session, CreatePrimCommand& command)
                        ((req.has_seperate() || req.has_matrix()) && !created.has_transform)))
         {
             session.stage->GetSessionLayer()->TransferContent(backup);
-            status = PrimDispatcher::CreatePrimStatus::Failed;
+            if (status == PrimDispatcher::CreatePrimStatus::Ok)
+                status = PrimDispatcher::CreatePrimStatus::Failed;
         }
     }
     catch (const std::exception& e)
@@ -1907,8 +2004,9 @@ void SessionManager::HandleCommand(Session& session, SetPrimAttributesCommand& c
         ctx.origin = command.origin;
         ctx.setting_attributes = true;
         const AuthoringScope scope(ctx);
-        result =
-            AttributeDispatcher::Author(session.stage, permitted, BuildAssetContext(session, m_locator_.GetRoot()));
+        const auto assets = BuildAssetContext(session, m_locator_.GetRoot());
+        result = AttributeDispatcher::Author(session.stage, permitted, assets);
+        AppendComputedExtent(session.stage, permitted, assets, result);
     }
     catch (const std::exception& e)
     {
@@ -1959,6 +2057,51 @@ void SessionManager::HandleCommand(Session& session, SetPrimAttributesCommand& c
     IDTX_LOG(IDTX_INFO, "Session {}: authored attributes on '{}' (seq {}).", session.id, req.prim_path(), seq);
 }
 
+void SessionManager::HandleCommand(Session& session, SetPrimApiSchemasCommand& command)
+{
+    if (!command.request) return;
+    const auto& req = *command.request;
+    ApiSchemaDispatcher::AuthoringResult result;
+    try
+    {
+        AuthoringContext context;
+        context.session = &session;
+        context.origin = command.origin;
+        context.setting_api_schemas = true;
+        const AuthoringScope scope(context);
+        result = ApiSchemaDispatcher::Author(session.stage, req);
+    }
+    catch (const std::exception& e)
+    {
+        IDTX_LOG(IDTX_ERROR, "SetPrimApiSchemas threw in session {}: {}", session.id, e.what());
+        SendSetPrimApiSchemasAck(session, command.origin, command.request_id, req.prim_path(),
+                                session.server_seq.load(), ApiSchemaDispatcher::AllFailed(
+                                    req, idtxcore::API_SCHEMA_FAILURE_NOT_AUTHORABLE, e.what()));
+        return;
+    }
+
+    std::uint64_t seq = session.server_seq.load();
+    if (result.authored_any)
+    {
+        session.dirty.store(true, std::memory_order_relaxed);
+        // Schema edits, like attributes, advance the session sequence without
+        // changing the transform-conflict domain.
+        seq = session.server_seq.fetch_add(1) + 1;
+        const auto payload = SerializeSetPrimApiSchemasBroadcast(
+            session, req.prim_path(), result.authored, seq);
+        if (payload.empty())
+        {
+            IDTX_LOG(IDTX_ERROR,
+                     "Session {}: failed to serialize API-schema broadcast for '{}'; "
+                     "clients must resnapshot.", session.id, req.prim_path());
+            return;
+        }
+        BroadcastToAll(session, payload, seq);
+    }
+    SendSetPrimApiSchemasAck(session, command.origin, command.request_id, req.prim_path(),
+                            seq, result.failed);
+}
+
 void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
 {
     if (!session.stage) return;
@@ -1977,7 +2120,7 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
     const std::uint64_t seq = session.server_seq.load();
 
     std::vector<std::string> frames;
-    bool attr_snapshot_failed = false;
+    bool snapshot_failed = false;
     const pxr::SdfLayerHandle session_layer = session.stage->GetSessionLayer();
     if (session_layer)
     {
@@ -2032,7 +2175,7 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
 
             if (type != idtxcore::PRIM_TYPE_UNSPECIFIED)
             {
-                PrimDispatcher::ReadSchemaDefaults(type, created);
+                PrimDispatcher::ReadAuthoredDimensions(spec, type, created);
             }
             else
             {
@@ -2101,6 +2244,30 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
         for (auto& cf: create_frames)
             frames.push_back(std::move(cf.second));
 
+        // Schema assignments precede attribute frames, so clients already
+        // have the correct prim definition when they author those values.
+        // Read the exact session-layer list op, including deleted/ordered and
+        // explicit-empty opinions, even for prims below a soft-deleted parent.
+        for (const auto& p : prim_paths)
+        {
+            const auto spec = session_layer->GetPrimAtPath(p);
+            if (!spec || !spec->HasInfo(pxr::UsdTokens->apiSchemas)) continue;
+            std::vector<idtxcore::ApiSchemaListOperation> operations;
+            if (!ApiSchemaDispatcher::ReadAuthoredApiSchemas(spec, operations))
+            {
+                snapshot_failed = true;
+                break;
+            }
+            auto payload = SerializeSetPrimApiSchemasBroadcast(
+                session, p.GetString(), operations, seq, /*replace=*/true);
+            if (payload.empty())
+            {
+                snapshot_failed = true;
+                break;
+            }
+            frames.push_back(std::move(payload));
+        }
+
         // Transform frames for every session-layer prim that authored xform
         // ops, read straight from the layer (see
         // TransformDispatcher::ReadAuthoredLocalTransform). A prim with no
@@ -2125,21 +2292,21 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
         }
 
         // Attribute frames: for every session-layer prim, replay its authored
-        // arbitrary attribute defaults (plan §4.1). Read straight from the Sdf
+        // arbitrary attribute defaults. Read straight from the Sdf
         // specs via the same codec as live authoring. Transform ops are owned by
         // the transform pass above and skipped here; a spec with no authored
         // default (metadata/connection-only) is skipped. A present default that
         // cannot be encoded aborts the whole snapshot: omitting it then sending
-        // SnapshotComplete would wrongly claim a complete snapshot (§3.6/§4.1).
+        // SnapshotComplete would wrongly claim a complete snapshot.
         const AttributeAssetContext assets = BuildAssetContext(session, m_locator_.GetRoot());
-        for (const auto& p: prim_paths)
+        for (const auto& p : prim_paths)
         {
-            if (attr_snapshot_failed) break;
+            if (snapshot_failed) break;
             const pxr::SdfPrimSpecHandle spec = session_layer->GetPrimAtPath(p);
             if (!spec) continue;
 
             std::vector<idtxcore::PrimAttribute> attrs;
-            for (const pxr::SdfAttributeSpecHandle& attr: spec->GetAttributes())
+            for (const pxr::SdfAttributeSpecHandle& attr : spec->GetAttributes())
             {
                 if (!attr) continue;
                 const std::string name = attr->GetName();
@@ -2151,15 +2318,15 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
                 {
                     IDTX_LOG(IDTX_ERROR,
                              "Session {}: cannot encode authored default '{}' on '{}' for snapshot; "
-                             "aborting snapshot.",
-                             session.id, name, p.GetString());
-                    attr_snapshot_failed = true;
+                             "aborting snapshot.", session.id, name, p.GetString());
+                    snapshot_failed = true;
                     break;
                 }
                 attrs.push_back(std::move(pa));
             }
             if (!attrs.empty())
-                frames.push_back(SerializeSetPrimAttributesBroadcast(session, p.GetString(), attrs, seq));
+                frames.push_back(
+                    SerializeSetPrimAttributesBroadcast(session, p.GetString(), attrs, seq));
         }
 
         // Active frames last: every path now exists on the client (from REST +
@@ -2194,13 +2361,14 @@ void SessionManager::HandleCommand(Session& session, SnapshotCommand& command)
         auto it = session.clients.find(command.connection);
         if (it == session.clients.end()) return; // left before the snapshot ran
 
-        // A snapshot that could not encode an authored default must not claim
+        // A snapshot that could not encode authored state must not claim
         // completeness: close the connection instead of sending a partial
-        // snapshot + SnapshotComplete. The client rebuilds on reconnect (§4.1).
-        if (attr_snapshot_failed)
+        // snapshot + SnapshotComplete. The client rebuilds on reconnect.
+        if (snapshot_failed)
         {
             it->second->close("snapshot_encode_failed");
-            IDTX_LOG(IDTX_WARN, "Closed a client of session {}: snapshot could not encode an authored default.",
+            IDTX_LOG(IDTX_WARN,
+                     "Closed a client of session {}: snapshot could not encode authored state.",
                      session.id);
             return;
         }
@@ -2409,20 +2577,44 @@ void SessionManager::SendAck(Session& session, ConnectionId connection_id, std::
     }
 }
 
-void SessionManager::SendSetPrimAttributesAck(Session& session, ConnectionId connection_id, std::uint64_t request_id,
-                                              const std::string& prim_path, std::uint64_t seq,
+void SessionManager::SendSetPrimAttributesAck(Session& session,
+                                              ConnectionId connection_id,
+                                              std::uint64_t request_id,
+                                              const std::string& prim_path,
+                                              std::uint64_t seq,
                                               const std::vector<idtxcore::AttributeError>& failed)
 {
-    if (SendToConnection(session, connection_id,
-                         CorrelatedPayload(session,
-                                           SerializeSetPrimAttributesAck(session, request_id, seq, prim_path, failed),
-                                           connection_id, request_id)))
+    if (SendToConnection(
+            session, connection_id,
+            CorrelatedPayload(session,
+                SerializeSetPrimAttributesAck(session, request_id, seq, prim_path, failed),
+                connection_id, request_id)))
     {
         session.versions.RecordSent(connection_id, seq);
     }
 }
 
-void SessionManager::SendCorrection(Session& session, ConnectionId connection_id, const std::string& prim_path)
+void SessionManager::SendSetPrimApiSchemasAck(
+    Session& session, ConnectionId connection_id, std::uint64_t request_id,
+    const std::string& prim_path, std::uint64_t seq,
+    const std::vector<idtxcore::ApiSchemaError>& failed)
+{
+    idtxcore::BaseMessage msg;
+    msg.set_session_id(session.id);
+    msg.set_request_id(request_id);
+    msg.set_server_seq(seq);
+    auto* ack = msg.mutable_set_prim_api_schemas_ack();
+    ack->set_prim_path(prim_path);
+    for (const auto& error : failed) *ack->add_failed() = error;
+    std::string payload;
+    if (msg.SerializeToString(&payload) &&
+        SendToConnection(session, connection_id, CorrelatedPayload(session, payload, connection_id, request_id)))
+        session.versions.RecordSent(connection_id, seq);
+}
+
+void SessionManager::SendCorrection(Session& session,
+                                    ConnectionId connection_id,
+                                    const std::string& prim_path)
 {
     if (!session.stage || connection_id == 0) return;
 

@@ -6,6 +6,7 @@ import "transform.proto";
 import "session.proto";
 import "prim.proto";
 import "attribute.proto";
+import "api_schema.proto";
 
 message Handshake {
   string session_id = 1;
@@ -22,8 +23,8 @@ message Handshake {
 }
 
 // Terminal marker of a snapshot: the server sends one TransformBroadcast per
-// prim with authored session-layer overrides (and the creation and active
-// frames that go with them), then a single SnapshotComplete so the client
+// prim with authored session-layer overrides (and the creation, API-schema,
+// attribute and active frames that go with them), then a single SnapshotComplete so the client
 // knows it has the full current state. A snapshot is sent when a client joins,
 // and when it asks for one with SnapshotRequest; BaseMessage.request_id of
 // the SnapshotComplete then echoes the request's, and is 0 after a join.
@@ -108,6 +109,10 @@ message BaseMessage {
     SetPrimAttributesBroadcast set_prim_attributes_broadcast = 17;
     SetPrimAttributesAck       set_prim_attributes_ack       = 18;
     MutationReceipt mutation_receipt = 21;
+    // 19/20 belong to the existing membership/epoch envelope below.
+    SetPrimApiSchemasRequest   set_prim_api_schemas           = 22;
+    SetPrimApiSchemasBroadcast set_prim_api_schemas_broadcast = 23;
+    SetPrimApiSchemasAck       set_prim_api_schemas_ack       = 24;
   }
   uint64 request_id = 8;
   uint64 server_seq = 9;

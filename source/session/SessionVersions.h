@@ -47,7 +47,7 @@ enum class UpdateBaseStatus : std::uint8_t
  * (SetPrimAttributes) deliberately do NOT call RecordChange: they advance the
  * global server_seq and are tracked by RecordSent for base validity, but they
  * must not stale an in-flight transform on the same prim without also sending
- * authoritative transform state (plan D10 / §3.3). RecordSent/RecordCorrection
+ * authoritative transform state. RecordSent/RecordCorrection
  * remain global to the connection.
  *
  * Used by the session's consumer. The methods take an internal mutex because

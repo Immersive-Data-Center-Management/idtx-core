@@ -129,3 +129,44 @@ TEST_CASE("Runtime pose traffic is transient and does not touch scene sequence o
     fixture.controller->OnClose(connection, "test", 1000);
     CHECK(fixture.session->clients.empty());
 }
+
+TEST_CASE("Embedded schema admission errors carry the authenticated correlation envelope")
+{
+    SocketFixture fixture(Mode::CollaborativeRuntime);
+    const auto member = fixture.Join();
+    void* data = nullptr;
+    auto request = fixture.Request(member.id, "collaborative_runtime");
+    REQUIRE(fixture.controller->OnAccept(request, &data, "alice", Contract::Now() + 600, true));
+    RecordedConnection connection;
+    connection.userdata(data);
+    fixture.controller->OnOpen(connection);
+    fixture.session->commands->WaitIdle();
+
+    idtxcore::BaseMessage message;
+    message.set_session_id(fixture.session->id);
+    message.set_request_id(42);
+    message.set_origin_membership_id("forged-member");
+    message.set_epoch("forged-epoch");
+    auto* schemas = message.mutable_set_prim_api_schemas();
+    schemas->set_prim_path("/World");
+    for (int i = 0; i < 1025; ++i)
+        schemas->add_operations()->set_type(idtxcore::API_SCHEMA_LIST_OP_EXPLICIT);
+    fixture.controller->OnMessage(connection, message.SerializeAsString(), true);
+
+    std::vector<std::string> frames;
+    { std::lock_guard lock(connection.mutex); frames = connection.binary; }
+    fixture.controller->OnClose(connection, "test", 1000);
+    REQUIRE_FALSE(frames.empty());
+    idtxcore::BaseMessage response;
+    REQUIRE(response.ParseFromString(frames.back()));
+    REQUIRE(response.has_set_prim_api_schemas_ack());
+    CHECK(response.request_id() == 42);
+    CHECK(response.origin_membership_id() == member.id);
+    CHECK(response.epoch() == fixture.session->epoch);
+    CHECK(response.server_seq() == 0);
+    REQUIRE(response.set_prim_api_schemas_ack().failed_size() == 1025);
+    for (const auto& error : response.set_prim_api_schemas_ack().failed())
+        CHECK(error.reason() == idtxcore::API_SCHEMA_FAILURE_REQUEST_TOO_LARGE);
+    CHECK(fixture.session->stage->GetSessionLayer()->IsEmpty());
+    CHECK(fixture.session->server_seq.load() == 0);
+}

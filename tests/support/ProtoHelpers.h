@@ -119,4 +119,14 @@ std::string BuildSetPrimAttributesRequest(const std::string& session_id,
                                           const std::vector<idtxcore::PrimAttribute>& attrs,
                                           std::uint64_t request_id = 0);
 
+/// Build an API-schema list-edit bucket, preserving the supplied name order.
+idtxcore::ApiSchemaListOperation MakeApiSchemaListOperation(
+    idtxcore::ApiSchemaListOpType type, const std::vector<std::string>& schemas);
+
+/// Build a schema-authoring frame; request_id is echoed by its dedicated Ack.
+std::string BuildSetPrimApiSchemasRequest(
+    const std::string& session_id, const std::string& prim_path,
+    const std::vector<idtxcore::ApiSchemaListOperation>& operations,
+    std::uint64_t request_id = 0);
+
 } // namespace idtx::tests

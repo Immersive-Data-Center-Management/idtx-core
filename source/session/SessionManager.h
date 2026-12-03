@@ -281,9 +281,9 @@ class SessionManager
      *
      * The consumer pushes the current server-side stage state to
      * @p connection_id so a late joiner is not left with a stale
-     * REST-fetched file: one @c kXformBroadcast per prim with authored
-     * opinions in the session (sidecar) layer, then a terminal
-     * @c kSnapshotComplete frame. Because it runs in order with all other
+     * REST-fetched file: creation, API-schema, transform, attribute and active
+     * frames for authored opinions in the session (sidecar) layer, then a
+     * terminal @c kSnapshotComplete frame. Because it runs in order with all other
      * commands, the snapshot is consistent with the broadcasts that follow.
      */
     SubmitStatus SubmitJoinSnapshotCommand(const std::string& session_id, ConnectionId connection_id);
@@ -343,10 +343,25 @@ class SessionManager
      * under one server_seq and sends @p origin a SetPrimAttributesAck listing
      * only the failures. When not accepted, no Ack is sent; the caller reports
      * the failure (the one response type is the Ack with every attribute
-     * failed). There is no base_seq/staleness check (plan D1/D2).
+     * failed). There is no base_seq/staleness check.
      */
     SubmitStatus SubmitSetPrimAttributesCommand(const std::string& session_id,
-                                                const idtxcore::SetPrimAttributesRequest& request, ConnectionId origin,
+                                                const idtxcore::SetPrimAttributesRequest& request,
+                                                ConnectionId origin,
+                                                std::uint64_t request_id) const;
+
+    /**
+     * @brief Queue API-schema list edits for one prim, subject to operation,
+     *        schema-count and byte budgets checked before copying the request.
+     *
+     * The consumer authors the valid subset, echoes it to every client under
+     * one server_seq, then sends the initiator a SetPrimApiSchemasAck with one
+     * error per failed schema. There is no base/staleness check. Rejected
+     * submissions send nothing; the caller reports the transport failure.
+     */
+    SubmitStatus SubmitSetPrimApiSchemasCommand(const std::string& session_id,
+                                                const idtxcore::SetPrimApiSchemasRequest& request,
+                                                ConnectionId origin,
                                                 std::uint64_t request_id) const;
 
     // ------------------------------------------------------------------
@@ -465,6 +480,7 @@ class SessionManager
     void HandleCommand(Session& session, CreatePrimCommand& command);
     void HandleCommand(Session& session, SetPrimActiveCommand& command);
     void HandleCommand(Session& session, SetPrimAttributesCommand& command);
+    void HandleCommand(Session& session, SetPrimApiSchemasCommand& command);
     void HandleCommand(Session& session, CommitCommand& command);
     void HandleCommand(Session& session, FlushCommand& command);
     void HandleCommand(Session& session, CorrectionCommand& command);
@@ -515,9 +531,19 @@ class SessionManager
 
     /// Send a SetPrimAttributesAck (failures only) stamped with @p seq to
     /// @p connection_id, recording it as sent on success.
-    static void SendSetPrimAttributesAck(Session& session, ConnectionId connection_id, std::uint64_t request_id,
-                                         const std::string& prim_path, std::uint64_t seq,
+    static void SendSetPrimAttributesAck(Session& session,
+                                         ConnectionId connection_id,
+                                         std::uint64_t request_id,
+                                         const std::string& prim_path,
+                                         std::uint64_t seq,
                                          const std::vector<idtxcore::AttributeError>& failed);
+
+    static void SendSetPrimApiSchemasAck(Session& session,
+                                         ConnectionId connection_id,
+                                         std::uint64_t request_id,
+                                         const std::string& prim_path,
+                                         std::uint64_t seq,
+                                         const std::vector<idtxcore::ApiSchemaError>& failed);
 
     /// Send the current state of @p prim_path to @p connection_id only, as a
     /// TransformBroadcast with a new server_seq. The stage is not changed.
