@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "RuntimePresence.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -34,7 +35,7 @@ RuntimePresence::Json RuntimePresence::Policy(const std::string& root)
             {"units", "meters"}, {"up_axis", "Y"},
             {"rotation", "quaternion_xyzw"}, {"max_frame_bytes", kMaxFrameBytes},
             {"nodes", {"head", "left_hand", "right_hand"}},
-            {"max_participants", kMaxParticipants}, {"max_pose_hz", 30},
+            {"max_participants", kMaxParticipants}, {"max_pose_hz", kMaxPoseHz},
             {"max_requests_per_second", 60},
             {"lease_ms", 10000}, {"heartbeat_interval_ms", 3000},
             {"clock", "server_receive_time"}, {"persistent", false}};
@@ -120,9 +121,10 @@ RuntimePresence::Result RuntimePresence::Apply(
     const auto sequence = request["sequence"].get<std::uint64_t>();
     if (sequence <= participant.sequence)
     { result.error = "stale_pose"; return result; }
-    if (participant.sequence != 0 && now - participant.last_pose < kPoseInterval)
+    if (participant.sequence != 0 && now < participant.next_pose - kPoseInterval * (kPoseBurst - 1))
     { result.error = "rate_limited"; return result; }
-    participant.sequence = sequence; participant.last_pose = now;
+    participant.next_pose = (participant.sequence == 0 ? now : std::max(now, participant.next_pose)) + kPoseInterval;
+    participant.sequence = sequence;
     participant.expires = now + kLease; participant.nodes = request["nodes"];
     const auto received = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();

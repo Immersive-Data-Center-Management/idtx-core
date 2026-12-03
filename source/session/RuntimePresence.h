@@ -29,7 +29,10 @@ public:
     static constexpr std::size_t kMaxParticipants = 128;
     static constexpr std::size_t kMaxFrameBytes = 4096;
     static constexpr auto kLease = std::chrono::seconds(10);
-    static constexpr auto kPoseInterval = std::chrono::milliseconds(34);
+    static constexpr unsigned kMaxPoseHz = 30;
+    static constexpr unsigned kPoseBurst = 2;
+    static constexpr auto kPoseInterval =
+        std::chrono::duration_cast<Clock::duration>(std::chrono::seconds(1)) / kMaxPoseHz;
 
     // Identity/incarnation come from the authenticated membership, never
     // from the pose frame. Every publication also carries a generation.
@@ -49,7 +52,9 @@ private:
         std::uint64_t sequence = 0;
         bool active = false;
         Clock::time_point expires{};
-        Clock::time_point last_pose{};
+        // Virtual schedule: a two-pose burst absorbs receive-time jitter without
+        // raising the sustained rate or accumulating credit during idle periods.
+        Clock::time_point next_pose{};
         Json nodes = Json::object();
     };
     Json RosterLocked() const;

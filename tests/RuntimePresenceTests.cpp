@@ -52,8 +52,76 @@ TEST_CASE("Runtime presence validates all pose values before updating transient 
     REQUIRE(presence.Apply("alice", 7, Pose(), true, true, now).ok);
     CHECK(presence.Roster()["participants"][0]["presence_ready"].get<bool>());
     CHECK(presence.Apply("alice", 7, Pose(), true, true, now + std::chrono::seconds(1)).error == "stale_pose");
-    CHECK(presence.Apply("alice", 7, Pose(2), true, true, now).error == "rate_limited");
-    CHECK(presence.Apply("alice", 7, Pose(2), true, true, now + std::chrono::milliseconds(34)).ok);
+    REQUIRE(presence.Apply("alice", 7, Pose(2), true, true, now).ok);
+    CHECK(presence.Apply("alice", 7, Pose(3), true, true, now).error == "rate_limited");
+    CHECK(presence.Apply("alice", 7, Pose(3), true, true, now + RuntimePresence::kPoseInterval).ok);
+}
+
+TEST_CASE("Runtime presence accepts the advertised 30 Hz pose rate with receive-time jitter")
+{
+    auto delay = std::chrono::milliseconds(0);
+    SUBCASE("Evenly spaced poses") {}
+    SUBCASE("Alternating receive-time jitter") { delay = std::chrono::milliseconds(10); }
+    RuntimePresence presence;
+    const auto now = RuntimePresence::Clock::now();
+    REQUIRE(presence.Apply("alice", 7, Activate(), true, true, now).ok);
+    const auto hz = RuntimePresence::Policy("/World")["max_pose_hz"].get<unsigned>();
+    REQUIRE(hz == 30);
+    for (std::uint64_t sequence = 1; sequence <= 300; ++sequence)
+    {
+        // Alternate network delay so adjacent frames sometimes arrive less
+        // than one nominal interval apart, while maintaining a 30 Hz stream.
+        const auto jitter = sequence % 2 == 0 ? delay : std::chrono::milliseconds(0);
+        const auto received = now + std::chrono::nanoseconds(1000000000LL * (sequence - 1) / hz) + jitter;
+        REQUIRE(presence.Apply("alice", 7, Pose(sequence), true, true, received).ok);
+    }
+    CHECK(presence.Roster()["participants"][0]["sequence"] == 300);
+}
+
+TEST_CASE("Runtime presence bounds pose bursts and sustained rates independently per participant")
+{
+    RuntimePresence presence;
+    const auto now = RuntimePresence::Clock::now();
+    REQUIRE(presence.Apply("alice", 7, Activate(), true, true, now).ok);
+    REQUIRE(presence.Apply("bob", 7, Activate(), true, true, now).ok);
+    REQUIRE(presence.Apply("alice", 7, Pose(1), true, true, now).ok);
+    REQUIRE(presence.Apply("alice", 7, Pose(2), true, true, now).ok);
+    const auto rejected = presence.Apply("alice", 7, Pose(3), true, true, now);
+    CHECK(rejected.error == "rate_limited");
+    CHECK(rejected.reply.empty());
+    CHECK(rejected.event.empty());
+    REQUIRE(presence.Apply("bob", 7, Pose(), true, true, now).ok);
+    CHECK(presence.Apply("alice", 7, Pose(3), true, true,
+        now + RuntimePresence::kPoseInterval - RuntimePresence::Clock::duration(1)).error == "rate_limited");
+    REQUIRE(presence.Apply("alice", 7, Pose(3), true, true, now + RuntimePresence::kPoseInterval).ok);
+
+    unsigned accepted = 0;
+    for (std::uint64_t sequence = 4; sequence <= 63; ++sequence)
+    {
+        const auto received = now + RuntimePresence::kPoseInterval
+            + std::chrono::nanoseconds(1000000000LL * (sequence - 3) / 60);
+        const auto result = presence.Apply("alice", 7, Pose(sequence), true, true, received);
+        if (result.ok) ++accepted;
+        else CHECK(result.error == "rate_limited");
+    }
+    CHECK(accepted == 30);
+}
+
+TEST_CASE("Runtime presence idle time and new generations keep pose credit bounded")
+{
+    RuntimePresence presence;
+    const auto now = RuntimePresence::Clock::now();
+    REQUIRE(presence.Apply("alice", 7, Activate(), true, true, now).ok);
+    REQUIRE(presence.Apply("alice", 7, Pose(1), true, true, now).ok);
+    const auto later = now + std::chrono::seconds(5);
+    REQUIRE(presence.Apply("alice", 7, Pose(2), true, true, later).ok);
+    REQUIRE(presence.Apply("alice", 7, Pose(3), true, true, later).ok);
+    CHECK(presence.Apply("alice", 7, Pose(4), true, true, later).error == "rate_limited");
+    CHECK(presence.Roster()["participants"][0]["sequence"] == 3);
+
+    REQUIRE(presence.Apply("alice", 7, Activate(7, 2), true, true, later).ok);
+    auto next = Pose(); next["generation"] = std::uint64_t{2};
+    CHECK(presence.Apply("alice", 7, next, true, true, later).ok);
 }
 
 TEST_CASE("Runtime presence expiry clears poses and generations prevent stale resurrection")
